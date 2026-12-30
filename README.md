@@ -71,8 +71,8 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 ## Credits
 
 - Made by [Dipesh Sapkota](https://www.dipeshsapkota7.com.np/) ([Dszae](https://github.com/Dszae)).
-- Campus model: third-party, MIT licence. This game is unofficial and not endorsed by the campus.
+- This game is unofficial and not endorsed by the campus.
 - Bodies: MakeHuman base mesh and clothes, CC0, posed with ara3d (MIT).
 - Running and standing movement: the data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
-Their licences are in [NOTICE.md](NOTICE.md).
+Third-party licences are in [NOTICE.md](NOTICE.md).
