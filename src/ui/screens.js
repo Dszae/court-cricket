@@ -43,8 +43,8 @@ export function Setup({mode, save, set, onBack, onStart}) {
     <H>Difficulty</H><Pick label="Difficulty" options={levels} value={level} onChange={v => set({level: v})} /><T size={17} color={C.dim} style={{marginTop: 10}}>{about[level]}</T>
     {!solo && <><H>Overs a side</H><Pick label="Overs" options={OVERS} value={count} onChange={v => set({overs: v})} /></>}
     {custom && <><H>Against</H><Pick label="Against" wrap options={DEPARTMENTS.map(d => [d.name, d.name])} value={them.name} onChange={v => setThem(side(DEPARTMENTS.find(d => d.name === v)))} /><H>Rules</H><Pick label="Rules" options={Object.entries(RULES).map(([k, r]) => [k, r.name])} value={rules} onChange={setRules} /><T size={17} color={C.dim} style={{marginTop: 10}}>{RULES[rules].about}</T><H>Their bowling</H><Pick label="Their bowling" options={Object.entries(ATTACKS).map(([k, v]) => [k, v[0]])} value={attack} onChange={setAttack} /><H>Light</H><Pick label="Light" wrap options={lights} value={sky} onChange={setSky} /></>}
-    <How title="How to bat" list={solo ? BATTING : [...BATTING, ...RUNNING]} />{!solo && mode !== 'match' && <How title="How to bowl" list={BOWLING} />}
-    <Go title={solo ? mode === 'practice' ? 'Start batting' : `Play on ${LEVELS[level].name}` : mode === 'match' ? `Chase against ${them.name}` : `Toss with ${them.name}`} onPress={() => solo || mode === 'match' ? start(0) : setToss(true)} style={{marginTop: 26}} /></>}</Page>;
+    <Go title={solo ? mode === 'practice' ? 'Start batting' : `Play on ${LEVELS[level].name}` : mode === 'match' ? `Chase against ${them.name}` : `Toss with ${them.name}`} onPress={() => solo || mode === 'match' ? start(0) : setToss(true)} style={{marginTop: 26}} />
+    <How title="How to bat" list={solo ? BATTING : [...BATTING, ...RUNNING]} />{!solo && mode !== 'match' && <How title="How to bowl" list={BOWLING} />}</>}</Page>;
 }
 
 export function Cup({save, set, keep, onBack, onStart}) {
