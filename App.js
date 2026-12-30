@@ -30,6 +30,7 @@ function Game() {
   // The match reads its choices directly, so nothing has to be passed on every frame.
   const apply = useCallback(m => { const v = kept.current; if (!m || !v) return; m.replays = v.settings.replays; m.view.high = v.settings.camera === 'high'; m.view.shaky = v.settings.shake; m.court.light(v.settings.light); m.wear(v.kit, v.bat); }, []);
   useEffect(() => { apply(match.current); }, [save, apply]);
+  useEffect(() => { if (match.current) match.current.idle = !['menu', 'play', 'over', 'loading'].includes(screen); }, [screen]);       // full pages cover the court, so it isn't drawn behind them
   const hold = useCallback(on => { setPaused(on); if (match.current) match.current.hold = on; }, []);
   useEffect(() => {
     const a = AppState.addEventListener('change', s => { wake(s === 'active'); if (s !== 'active' && now.current.playing) hold(true); });

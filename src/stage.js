@@ -27,7 +27,8 @@ export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
       let w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, last = 0, frames = 0, time = 0, work = 0; m.view.size(w, h);
       const frame = now => {
         if (!alive.current) { renderer.dispose(); return; }
-        requestAnimationFrame(frame); const dt = last ? (now - last) / 1000 : 1 / 60; last = now; if (m.hold) return;
+        requestAnimationFrame(frame); const dt = last ? (now - last) / 1000 : 1 / 60; last = now; if (m.hold || m.idle) return;
+        if (Platform.OS !== 'web') gl.getError();       // waits for the last picture. expo-gl queues without limit, so a slow phone would fall seconds behind the finger
         if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) { w = gl.drawingBufferWidth; h = gl.drawingBufferHeight; renderer.setSize(w, h, false); m.view.size(w, h); }
         const from = performance.now(); m.update(dt); gl.endFrameEXP(); work += performance.now() - from;
         if (dt < .5) { frames++; time += dt; } if (time > 1.5) { calls.current.onSpeed?.({fps: frames / time, work: work / frames, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles}); frames = time = work = 0; }
