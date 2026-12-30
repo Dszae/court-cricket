@@ -54,7 +54,7 @@ function Game() {
     else if (kind === 'replay') { wipe(); setCall(null); setReplay(true); }
     else if (kind === 'result') {
       setInnings(d.innings); const big = d.runs === 6 ? 'SIX' : d.runs === 4 ? 'FOUR' : d.kind === 'wide' ? 'WIDE' : d.lost ? CALLS[d.how] || 'OUT' : d.runs ? `${d.runs} run${d.runs > 1 ? 's' : ''}` : 'No run', grand = d.runs >= 4;
-      setCall({id: `${d.innings.score}-${d.innings.balls}-${d.innings.extras}`, big, grand, tone: d.runs === 6 ? C.line : d.runs === 4 ? C.key : d.lost ? '#ff7a5c' : C.chalk, timing: d.timing, small: d.runs === 6 ? `${d.hit.distance.toFixed(0)} metres` : d.hit?.dropped ? 'Dropped!' : d.lost ? d.why : ''});
+      setCall({id: `${d.innings.score}-${d.innings.balls}-${d.innings.extras}`, big, grand, tone: d.runs === 6 ? C.line : d.runs === 4 ? C.key : d.lost ? '#ff7a5c' : C.chalk, timing: d.timing, small: d.runs === 6 ? d.why || `${d.hit.distance.toFixed(0)} metres` : d.hit?.dropped ? 'Dropped!' : d.lost ? d.why : ''});
       setReport({shot: d.shot, ball: `${d.thrown.name}, ${Math.round(d.thrown.pace * 3.6)} km/h`, hit: d.hit, why: d.why});
       if (grand) { play(d.runs === 6 ? 'six' : 'four', .8); play('cheer', d.runs === 6 ? 1 : .6); buzz(true); } else if (d.lost) play('groan');
     } else if (kind === 'over') finish(d);

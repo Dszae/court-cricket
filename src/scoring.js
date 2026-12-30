@@ -1,6 +1,6 @@
 // The rules of each mode. Plain data in, plain data out.
 export const MODES = {
-  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. Miss a ball or leave it and you are out. So is a hit over the Library or H Block, except an edge.', rules: {wides: false}},
+  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. Hitting a backboard is six too. Miss a ball or leave it and you are out. So is a hit over the Library or H Block, except an edge.', rules: {wides: false}},
   match: {name: 'Run Chase', about: 'Chase a target. Normal rules, but a ball hit over the Library or H Block is out, unless you edged it.', rules: {wides: true}},
   practice: {name: 'Practice', about: 'Pick a delivery and bat as long as you like. Nothing counts against you.', rules: {wides: false}},
 };

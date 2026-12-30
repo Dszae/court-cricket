@@ -18,7 +18,13 @@ function ball(late, shot = {}, {level = 'intermediate', type, frame = 1 / 60, fi
   assert.equal(results, 1, 'every ball gives exactly one result'); return d;
 }
 
-test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28, 'the far hoop may stop one or two'); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
+test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
+test('a hit onto either backboard is six, the post under it is not', () => {
+  const real = makeWorld(JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))));
+  const hit = (p, v, bounced = false) => { const d = makeDelivery(real, bowl(() => .5)); Object.assign(d, {hit: {edged: false}, hitAt: 0, landed: bounced}); Object.assign(d.ball, {p, v, spin: [0, 0, 0], swing: 0}); for (let i = 0; !d.result && i < 5000; i++) d.step(STEP); return d; };
+  for (const d of [hit([0, 3.4, -20], [0, 0, -15]), hit([0, 3.4, -20], [0, 0, -15], true), hit([0, 3.4, .5], [0, 1, 10])]) { assert.ok(d.glass); assert.deepEqual([d.result.kind, d.result.runs, d.result.why], ['runs', 6, 'Off the backboard']); }
+  const post = hit([0, 1.5, 2.5], [0, 0, 12]); assert.ok(post.touched && !post.glass && post.result.runs !== 6);
+});
 test('ground shots into the gap beat the bowler, and straight at him do not', () => { assert.ok(many(40, () => ball(0, {loft: false, aim: 10 * deg})).filter(d => d.result.runs === 4).length > 24); assert.ok(many(30, () => ball(0, {loft: false})).every(d => d.result.how === 'fielded')); });
 test('a hit over the Library or H Block is out, one towards them is not', () => {
   const real = makeWorld(JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))));

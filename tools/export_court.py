@@ -215,7 +215,7 @@ def main():
             walls += [dict(a=spot(*q[k]), b=spot(*q[(k + 1) % 4]), top=10.7 if (x, z) == (237, 451) else 8.5, bounce=.45, kind='wall') for k in range(4)]       # H Block is taller
     lift = lambda y: round((y - FLOOR) * UNIT, 3)
     for z, s in ((367, 1), (525, -1)):
-        walls += [dict(a=spot(355.5, z + 6 * s), b=spot(366.5, z + 6 * s), bottom=lift(19), top=lift(25.85), bounce=.55, kind='board'), dict(a=spot(360.2, z - 4 * s), b=spot(361.8, z - 4 * s), top=lift(21), bounce=.45, kind='board')]
+        walls += [dict(a=spot(355.5, z + 6 * s), b=spot(366.5, z + 6 * s), bottom=lift(19), top=lift(25.85), bounce=.55, kind='board'), dict(a=spot(360.2, z - 4 * s), b=spot(361.8, z - 4 * s), top=lift(21), bounce=.45, kind='post')]
     walls.append(dict(a=[-30, -36.5], b=[20, -36.5], top=1.6, bounce=.4, kind='wall'))
     steps = [dict(z=spot(361, z)[1], y=lift(y)) for z, y in ((530, .93), (536.5, 0))]
     (OUT / 'court.json').write_text(json.dumps(dict(stride=28, points=base, indices=len(index), parts=parts, nets=nets, near=NEAR, far=FAR, walls=walls, steps=steps, sun=SUN.round(4).tolist())))

@@ -182,7 +182,7 @@ function meet(b, plan, s) {
 // Call step() with real time. field, when given, is asked what the bowler does about a hit (see fielder.js).
 export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEVELS.intermediate, field = null} = {}) {
   const ball = copyBall(thrown.ball), ideal = forecast(thrown.ball, -1.5);
-  const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, bowled: false, caught: false, held: false, step, swing};
+  const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, glass: false, bowled: false, caught: false, held: false, step, swing};
   let spare = 0, lastZ = 0;
   // at is only given by replays, which repeat a stored swing.
   function swing(shot, at) {
@@ -204,6 +204,7 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
       if (z > 1.2) { if (d.wide) finish('wide', rules.wides ? 1 : 0, 'Wide ball'); else finish('dot', 0, d.swungAt === null ? 'Left alone' : 'Missed'); }
       return;
     }
+    if (d.glass) return finish('runs', 6, 'Off the backboard');
     const out = Math.hypot(x, z + 1.4); if (!d.landed) d.carry = out; d.far = Math.max(d.far, out);
     const crossed = z < -COURT.front && lastZ >= -COURT.front; lastZ = z;       // coming in from the side, off a building, doesn't count
     if (crossed && Math.abs(x) <= COURT.side + .3) return finish('runs', d.landed || d.touched ? 4 : 6);
@@ -223,7 +224,7 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
         if (event) { d.hit = event; d.hitAt = d.time; event.carry = carry(ball); events.push(event); field?.start(d); }
       } else {
         event = world.advance(ball);
-        if (event) { events.push({...event, at: [...ball.p]}); if (d.hit) { if (event.kind === 'ground') d.landed = true; else { d.touched = true; field?.rethink(d); } } }
+        if (event) { events.push({...event, at: [...ball.p]}); if (d.hit) { if (event.kind === 'ground') d.landed = true; else { d.touched = true; d.glass ||= event.what === 'board'; field?.rethink(d); } } }
       }
       d.time += STEP;
       if (d.hit) field?.step?.(d, STEP);

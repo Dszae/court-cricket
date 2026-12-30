@@ -62,7 +62,7 @@ export class Match {
     this.phase = 'result'; this.done = this.now; const {runs, kind} = d.result; this.sign = runs === 6 ? 'six' : runs === 4 ? 'four' : kind === 'wide' ? 'wide' : this.innings.wickets > was.wickets ? 'out' : null;
     this.wait = REST[runs] || (kind === 'out' ? 1.9 : 1.15); const at = d.swungAt, seen = kind === 'out' && d.result.how !== 'side' || runs === 6;
     this.tape = seen && was.mode !== 'practice' ? {kind: d.caught ? 'catch' : 'bat', shot: d.shot, at, luck: this.fielder.luck ?? .5, from: d.caught ? Math.max(d.hitAt, d.time - .9) : d.bowled ? d.time - .35 : d.hitAt - .24, until: d.caught ? d.time + .45 : d.bowled ? d.time + .45 : d.hitAt + .62} : null;
-    this.tell('result', {...d.result, innings: this.innings, lost: this.sign === 'out', timing, error, shot: d.plan?.name || 'No shot', hit: d.hit && {speed: d.hit.speed * 3.6, angle: d.hit.angle * 57.3, middle: d.hit.middle, distance: runs === 6 ? Math.max(d.hit.carry, 23) : d.far, dropped: !!this.fielder.dropped}, thrown: this.thrown});
+    this.tell('result', {...d.result, innings: this.innings, lost: this.sign === 'out', timing, error, shot: d.plan?.name || 'No shot', hit: d.hit && {speed: d.hit.speed * 3.6, angle: d.hit.angle * 57.3, middle: d.hit.middle, distance: runs === 6 && !d.glass ? Math.max(d.hit.carry, 23) : d.far, dropped: !!this.fielder.dropped}, thrown: this.thrown});
   }
   draw(dt, play) {
     const d = this.delivery, p = d?.ball.p, active = this.phase === 'ball' || this.phase === 'replay' || this.phase === 'result', watch = p && (p[2] < .3 || d.hit) && active ? p : [.4, 1.7, -18.5];
