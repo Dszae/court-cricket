@@ -1,5 +1,6 @@
 // Every number that shapes how the game feels, in metres, seconds and kilograms.
 export const COURT = {pitch: 20.12, crease: 1.22, front: 22.56, side: 6.4};       // front and side are the court's painted lines
+export const BLOCKS = [{name: 'the Library', x: [-20.1, -14.5], z: [-20, 3]}, {name: 'H Block', x: [13.6, 26.1], z: [-18.3, -3.1]}];       // a hit over either roof is out
 export const BALL = {mass: .16, radius: .036, drag: .42};
 export const STUMPS = {height: .711, half: .114};
 export const BLADE = {top: .16, length: .56, half: .054, thick: .024, sweet: .53};       // along the bat, measured from the hands

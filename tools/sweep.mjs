@@ -5,7 +5,7 @@ import {makeFielder} from '../src/fielder.js';
 import {LEVELS, SWING} from '../src/config.js';
 const N = 30, world = makeWorld(JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))));
 let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-const level = LEVELS[process.argv[2] || 'intermediate'], rules = {side: process.argv[3] || 'any', wides: true}, deg = Math.PI / 180;
+const level = LEVELS[process.argv[2] || 'intermediate'], rules = {wides: true}, deg = Math.PI / 180;
 export function play(late, shot, opt = {}) {
   const d = makeDelivery(world, bowl(random, {level, ...opt}), {level, rules, field: makeFielder(world, level.field, random)}); let at = null, n = 0;
   while (!d.result && n++ < 6000) { if (late !== null && d.swungAt === null) { at ??= 0; if (d.time >= d.ideal.t - SWING.lead + late + (shot.aim > .84 ? .02 : 0)) d.swing(shot); } d.step(1 / 240); }

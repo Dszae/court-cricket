@@ -12,8 +12,8 @@ You bat. The boundary is the painted rectangle of the basketball court, and only
 
 Three modes:
 
-- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended or edged it. So is anything over the Library or H Block side line, except an edge. An edge over the side is a dead ball with no run, and an edge is out only if the bowler catches it.
-- **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over a side line is out only if the ball hasn't bounced and you didn't edge it.
+- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended or edged it. So is a hit that clears the roof of the Library or H Block, except an edge. Hitting towards them is fine: off the wall or along the ground, the ball stays in play. An edge over the roof is a dead ball with no run, and an edge is out only if the bowler catches it.
+- **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over the Library or H Block is out here too, unless you edged it.
 - **Practice.** Pick the delivery and bat as long as you like.
 
 Beginner, Intermediate and Expert change the kinds of delivery, the bowler's accuracy, his fielding and how much help you get with timing, as well as the pace.
@@ -49,7 +49,7 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 - `src/rig.js` and `src/people.js`: skeletons, batting strokes, bowling action, fielding, umpire.
 - `src/scene.js`, `src/camera.js`, `src/match.js`, `src/stage.js`: what is drawn, from where, the flow from ball to ball, and the frame loop.
 - `src/ui/` and `App.js`: screens, scoreboard, touch. `src/sound.js`: audio.
-- `tools/`: rebuilds the court, players and sounds. `node tools/sweep.mjs expert air` prints what happens at each timing error.
+- `tools/`: rebuilds the court, players and sounds. `node tools/sweep.mjs expert` prints what happens at each timing error.
 
 ### Keeping it fast on phones
 

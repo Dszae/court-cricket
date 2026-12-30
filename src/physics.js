@@ -1,6 +1,6 @@
 // Ball, bat and ground. The batter's stumps stand at the origin, the bowler is at -z, +x is the off side of a right-hander.
 // Everything runs in fixed steps, so it plays the same at any frame rate. No screen code here, so Node can test it.
-import {COURT, BALL, STUMPS, BLADE, AIR, SURFACES, SWING, DELIVERIES, LEVELS} from './config.js';
+import {COURT, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, SWING, DELIVERIES, LEVELS} from './config.js';
 
 export const STEP = 1 / 240, FINE = 10;       // the bat moves 6 cm in a step, so near it each step is cut in ten
 export const RELEASE = [.38, 2.12, -(COURT.pitch - COURT.crease - .35)];
@@ -178,12 +178,12 @@ function meet(b, plan, s) {
 }
 
 // ---- One ball, from the bowler's hand until it is dead ----
-// rules.side: 'any' makes every ball over a side line out, 'air' only one that goes over without bouncing. An edge over it is a dead ball, no run.
+// Hitting towards the Library or H Block is fine, clearing the roof is out. An edge over it is a dead ball, no run.
 // Call step() with real time. field, when given, is asked what the bowler does about a hit (see fielder.js).
-export function makeDelivery(world, thrown, {rules = {side: 'any', wides: false}, level = LEVELS.intermediate, field = null} = {}) {
+export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEVELS.intermediate, field = null} = {}) {
   const ball = copyBall(thrown.ball), ideal = forecast(thrown.ball, -1.5);
   const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, bowled: false, caught: false, held: false, step, swing};
-  let spare = 0;
+  let spare = 0, lastZ = 0;
   // at is only given by replays, which repeat a stored swing.
   function swing(shot, at) {
     if (d.swungAt !== null || d.result || d.time > ideal.t + .12) return false;
@@ -205,8 +205,11 @@ export function makeDelivery(world, thrown, {rules = {side: 'any', wides: false}
       return;
     }
     const out = Math.hypot(x, z + 1.4); if (!d.landed) d.carry = out; d.far = Math.max(d.far, out);
-    if (z < -COURT.front && Math.abs(x) <= COURT.side + .3) return finish('runs', d.landed || d.touched ? 4 : 6);
-    if (Math.abs(x) > COURT.side && (rules.side === 'any' || !d.landed && !d.touched)) return finish(d.hit.edged ? 'dot' : 'out', 0, x > 0 ? 'Over the H Block side' : 'Over the Library side', d.hit.edged ? 'edged' : 'side');
+    const crossed = z < -COURT.front && lastZ >= -COURT.front; lastZ = z;       // coming in from the side, off a building, doesn't count
+    if (crossed && Math.abs(x) <= COURT.side + .3) return finish('runs', d.landed || d.touched ? 4 : 6);
+    // Their walls stop anything lower, so a ball above the footprint that has touched nothing went over the roof.
+    const over = !d.landed && !d.touched && BLOCKS.find(b => x > b.x[0] && x < b.x[1] && z > b.z[0] && z < b.z[1]);
+    if (over) return finish(d.hit.edged ? 'dot' : 'out', 0, `Over ${over.name}`, d.hit.edged ? 'edged' : 'side');
     const say = field?.judge(d); if (say) return finish(say.kind, say.runs, say.why, say.how);
     if (!field && (ball.rolling && Math.hypot(ball.v[0], ball.v[2]) < .3)) { const runs = clamp(Math.floor(d.far / 8), 0, 3); finish(runs ? 'runs' : 'dot', runs, runs ? '' : 'No run'); }
   }

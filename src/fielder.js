@@ -59,7 +59,8 @@ export function makeFielder(world, skill, random = Math.random) {
     if (d.caught) return {kind: 'out', runs: 0, why: f.oneHand ? 'One drop, one hand' : 'Caught by the bowler', how: 'caught'};
     const time = f.mode === 'got' ? f.gotAt : null;
     // A ball that has stopped beyond the fences, where he can't go, is dead and worth what waiting for it would give.
-    const [x, , z] = d.ball.p, lost = time === null && d.ball.rolling && Math.hypot(...d.ball.v) < .3 && ground([x, z], [clamp(x, EDGE.x0, EDGE.x1), clamp(z, EDGE.z0, EDGE.z1)]) > .75;
+    const [x, , z] = d.ball.p, past = ground([x, z], [clamp(x, EDGE.x0, EDGE.x1), clamp(z, EDGE.z0, EDGE.z1)]);
+    const lost = time === null && d.ball.rolling && past > (Math.hypot(...d.ball.v) < .3 ? .75 : 7);       // beyond the buildings' faces it isn't coming back
     if (time === null && !lost && d.time - base < WAIT) return null;
     const p = f.p, home = Math.min(Math.hypot(p[0], p[1]), Math.hypot(p[0], p[1] + COURT.pitch)), back = (lost ? WAIT : (time ?? d.time) - base) + (home > 2 ? RUN.release : 0) + home / RUN.throwing;
     const runs = d.far < 5 ? 0 : Math.min(d.ball.p[2] > 0 ? 1 : RUN.most, Math.floor(back / RUN.single));       // nobody runs for a ball dropped at their feet

@@ -212,7 +212,7 @@ def main():
     for x, z, w, h, c, s in json.loads((REPO / 'build/walk/world.json').read_text(encoding='utf-8'))['sites']:
         if 60 < x < 640 and 225 < z < 760:
             q = [(x + i * w * c - j * h * s, z + i * w * s + j * h * c) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            walls += [dict(a=spot(*q[k]), b=spot(*q[(k + 1) % 4]), top=8.5, bounce=.45, kind='wall') for k in range(4)]
+            walls += [dict(a=spot(*q[k]), b=spot(*q[(k + 1) % 4]), top=10.7 if (x, z) == (237, 451) else 8.5, bounce=.45, kind='wall') for k in range(4)]       # H Block is taller
     lift = lambda y: round((y - FLOOR) * UNIT, 3)
     for z, s in ((367, 1), (525, -1)):
         walls += [dict(a=spot(355.5, z + 6 * s), b=spot(366.5, z + 6 * s), bottom=lift(19), top=lift(25.85), bounce=.55, kind='board'), dict(a=spot(360.2, z - 4 * s), b=spot(361.8, z - 4 * s), top=lift(21), bounce=.45, kind='board')]

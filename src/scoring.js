@@ -1,8 +1,8 @@
 // The rules of each mode. Plain data in, plain data out.
 export const MODES = {
-  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. A dot ball is out unless you defended or edged it. So is anything over either side line, except an edge.', rules: {side: 'any', wides: false}},
-  match: {name: 'Run Chase', about: 'Chase a target. Normal rules, but a ball hit over a side line without bouncing is out, unless you edged it.', rules: {side: 'air', wides: true}},
-  practice: {name: 'Practice', about: 'Pick a delivery and bat as long as you like. Nothing counts against you.', rules: {side: 'air', wides: false}},
+  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. A dot ball is out unless you defended or edged it. So is a hit over the Library or H Block, except an edge.', rules: {wides: false}},
+  match: {name: 'Run Chase', about: 'Chase a target. Normal rules, but a ball hit over the Library or H Block is out, unless you edged it.', rules: {wides: true}},
+  practice: {name: 'Practice', about: 'Pick a delivery and bat as long as you like. Nothing counts against you.', rules: {wides: false}},
 };
 const PAR = {beginner: 5, intermediate: 7.5, expert: 10}, NAMES = ['You', 'Partner', 'Number 3', 'Number 4', 'Number 5', 'Number 6'];
 const batter = name => ({name, runs: 0, balls: 0, fours: 0, sixes: 0, out: ''});
