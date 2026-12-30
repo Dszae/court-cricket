@@ -15,7 +15,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   const at = {bowler: [.55, -16.4], keeper: [.35, 1.9], ...FIELDS[setting].spots};
   const men = Object.entries(at).map(([role, p], i) => ({role, name: names[i] || role, p: [...p], v: 0, face: Math.atan2(-p[0], -1.4 - p[1]), mode: 'watch', goal: null, gap: 9, ready: 0, luck: 1, low: 1}));
   const t = {team: true, men, ran: 0, holder: null, out: null, running: false, back: false, asked: null, runners: [{at: 0, v: 0, dir: 0}, {at: RUNWAY, v: 0, dir: 0}], start, rethink, step, judge, call, luck: .5}, [bowler, keeper] = men, [striker, other] = t.runners;
-  let base = 0, rested = 0, awaiting = Infinity, was = null, target = 'near', dropped = false;
+  let base = 0, rested = 0, awaiting = Infinity, was = null, dropped = false;
   const near = (a, b) => ground(a, b) < 1.7, pickup = () => B.pickup * (1.35 - skill.hands * .5);
 
   function start(d) { base = d.time; rested = d.time + B.start; for (const m of men) { m.ready = Math.max(m.ready, d.time + (m === keeper ? d.from === 'bat' ? skill.react * .35 : 0 : skill.react)); m.luck = random(); } t.luck = men[0].luck; rethink(d); }
@@ -63,7 +63,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   function hurl(m, end, d) {
     const aim = [(random() - .5) * .1, .42, STUMP[end]], from = [m.p[0] + Math.sin(m.face) * .3, 1.75, m.p[1] + Math.cos(m.face) * .3], flat = Math.hypot(aim[0] - from[0], aim[2] - from[2]), speed = RUN.throwing * (.75 + skill.hands * .25), time = flat / speed, off = (random() + random() - 1) * .075 * (1.35 - skill.hands), a = Math.atan2(aim[0] - from[0], aim[2] - from[2]) + off;
     d.ball.p = from; d.ball.v = [Math.sin(a) * speed, (aim[1] - from[1]) / time + AIR.gravity * time / 2 + (random() - .5) * .8, Math.cos(a) * speed]; d.ball.spin = [0, 0, 0]; d.ball.rolling = false; d.ball.bounces = 1; d.ball.swing = 0;
-    d.held = false; d.thrownIn = true; t.holder = null; t.thrower = m; m.mode = 'cover'; m.ready = d.time + .9; m.threw = d.time; target = end; awaiting = d.time + time + .4; const r = t[end] === m || !t[end] ? men.filter(q => q !== m).reduce((a_, b) => ground(b.p, ENDS[end]) < ground(a_.p, ENDS[end]) ? b : a_) : t[end]; t[end] = r; r.mode = 'chase'; r.goal = {p: ENDS[end], y: .8, t: time, spare: 1, speed}; r.due = d.time + time; r.ready = Math.min(r.ready, d.time); r.luck = random();
+    d.held = false; d.thrownIn = true; t.holder = null; t.thrower = m; m.mode = 'cover'; m.ready = d.time + .9; m.threw = d.time; awaiting = d.time + time + .4; const r = t[end] === m || !t[end] ? men.filter(q => q !== m).reduce((a_, b) => ground(b.p, ENDS[end]) < ground(a_.p, ENDS[end]) ? b : a_) : t[end]; t[end] = r; r.mode = 'chase'; r.goal = {p: ENDS[end], y: .8, t: time, spare: 1, speed}; r.due = d.time + time; r.ready = Math.min(r.ready, d.time); r.luck = random();
   }
   function step(d, dt, events = []) {
     run(d, dt); const ball = d.ball.p, spot = [ball[0], ball[2]], [hip] = bodyAt(d.plan, d.moment()), man = t.running || t.ran || d.live === null ? [9, 9] : [hip[0], hip[2]];

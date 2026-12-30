@@ -1,27 +1,38 @@
-// Where the match is seen from. Every shot is a place to stand, a point to look at and a lens; the camera glides between them.
+// Where the match is seen from. Every shot is a place to stand, a point to look at and a lens; the camera glides between them and cuts when the scene changes.
 import * as THREE from 'three';
 import {V, clamp, lerp, ease} from './rig.js';
 
+const TOUR = [[6.5, 6.4, -23], [7.2, 4.6, -12], [3.4, 3.2, -4.6], [.46, 2.6, 3.9]], AIMS = [[-7, 2.2, -8], [-5, 1.6, -6], [-1, 1.2, -4], [0, .9, -9]];       // the walk round the court before a match
+export const TOUR_TIME = 5.4;
 export class Director {
-  constructor() { this.camera = new THREE.PerspectiveCamera(42, 1, .3, 260); this.eye = new THREE.Vector3(); this.look = new THREE.Vector3(); this.want = new THREE.Vector3(); this.high = false; this.shaky = true; this.shake = 0; this.cut = true; }
+  constructor() { this.camera = new THREE.PerspectiveCamera(42, 1, .3, 260); this.eye = new THREE.Vector3(); this.look = new THREE.Vector3(); this.want = new THREE.Vector3(); this.high = false; this.shaky = true; this.shake = 0; this.cut = true; this.near = false; }
   size(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   bump(force) { if (this.shaky) this.shake = Math.min(1, force); }
-  // m: {phase, now, delivery, fielder, side}
+  // m: the match. It is read, never changed.
   update(dt, m) {
-    const d = m.delivery, hit = d?.hit, tall = this.camera.aspect < 1, narrow = clamp(1.6 - this.camera.aspect, 0, 1); let eye, look, fov, pace = 5;
+    const d = m.delivery, hit = d?.hit, tall = this.camera.aspect < 1, narrow = clamp(1.6 - this.camera.aspect, 0, 1), team = m.fielder?.team ? m.fielder : null; let eye, look, fov, pace = 5;
+    const near = m.phase === 'result' && !!m.star && m.now - m.done > m.star.after; if (near !== this.near) { this.near = near; this.cut = true; }
     if (m.phase === 'menu' || m.phase === 'over') { const a = m.now * .07; eye = V(2.9 + Math.sin(a) * .4, 1.55, -4.0 + Math.cos(a) * .3); look = V(-.35, tall ? .62 : .95, -1.0); fov = tall ? 50 : 34; }
+    else if (m.phase === 'break' || m.phase === 'choose') { const a = m.now * .06; eye = V(5.6 + Math.sin(a), 5.2, -20.5 + Math.cos(a)); look = V(-2.5, 1.2, -6); fov = tall ? 62 : 46; }
+    else if (m.phase === 'intro') { const t = clamp((m.now - m.done) / TOUR_TIME, 0, .999) * 3, i = Math.floor(t), k = ease(t - i), at = list => V(lerp(list[i][0], list[i + 1][0], k), lerp(list[i][1], list[i + 1][1], k), lerp(list[i][2], list[i + 1][2], k)); eye = at(TOUR); look = at(AIMS); fov = tall ? 58 : 44; pace = 3; }
+    else if (m.phase === 'aim') { eye = V(0, 6.8, -14.6); look = V(0, 0, -4.4); fov = tall ? 50 : 40; }
+    else if (near) { const s = m.star.at(), a = s.face + .35 + (m.now - m.done) * .12, far = tall ? 3 : 2.6; eye = V(clamp(s.x + Math.sin(a) * far, -7.6, 7.4), 1.62, s.z + Math.cos(a) * far); look = V(s.x, tall ? 1.25 : 1.4, s.z); fov = tall ? 52 : 36; }
     else if (m.phase === 'replay') {
       const p = d.ball.p, s = d.plan ? d.moment() : 0, away = ease((s - .12) / .5);
-      if (m.shot === 'catch') { const f = m.fielder.p; eye = V(f[0] + (f[0] > 0 ? -3.4 : 3.4), 1.5, f[1] + 3.6); look = V(f[0], clamp(p[1] * .7, .9, 2.4), f[1]); fov = tall ? 56 : 38; }
+      if (m.shot === 'catch') { const f = (d.held && team?.holder || team?.chaser || team?.holder || m.fielder).p || [0, -16]; eye = V(clamp(f[0] + (f[0] > 0 ? -3.4 : 3.4), -7.4, 7.2), 1.5, Math.min(f[1] + 3.6, 3.6)); look = V(f[0], clamp(p[1] * .7, .9, 2.4), f[1]); fov = tall ? 56 : 38; }
+      else if (m.shot === 'near' || m.shot === 'far') { const z = m.shot === 'far' ? -20.12 : 0; eye = V(3.1, 1.15, z + (z ? 1.6 : -1.9)); look = V(-.2, .65, z + (z ? .5 : -.4)); fov = tall ? 58 : 40; }
       else { eye = V(3.7, 1.25, -3.6); look = V(lerp(-.15, p[0], away), lerp(.95, Math.max(.8, p[1]), away), lerp(-1.2, Math.max(p[2], -16), away)); fov = tall ? 52 : 36; } pace = 11;
+    } else if (m.bowling) {       // the player's side is in the field: seen over the bowler's shoulder
+      eye = V(2.2, 2.4, -26.2); look = V(.25, 1.0, -6); fov = tall ? 46 : 32;       // to the side of the hoop, which would hide the batter
+      if (d && (hit || d.live !== null)) { const p = d.ball.p, away = ease((d.time - (d.hitAt ?? d.live) - .06) / .7), up = team?.running ? 1 : 0; eye = V(lerp(2.2, clamp(1.2 - p[0] * .6, -4, 4.5), away), lerp(2.4, 5 + up * .6, away), lerp(-26.2, -20.9, away)); look = V(lerp(.25, p[0] * .8, away), lerp(1, clamp(p[1] * .7, .7, 4), away), lerp(-6, clamp(p[2], -16, 3), away)); fov = lerp(fov, tall ? 60 : 44, away); pace = 6; }
     } else {
       const lift = this.high ? 1.1 : 0; eye = V(.46, 2.1 + narrow * .45 + lift, 3.7 + narrow * 1.9 + lift * .8); look = V(.04, .78, -9 + lift * 2); fov = tall ? 50 : 38;
       if (hit) {
-        const p = d.ball.p, since = d.time - d.hitAt, away = ease((since - .1) / .85), z = clamp(p[2], -30, 1), six = hit.carry > 23 && hit.rise > .2;
-        look = V(lerp(look[0], p[0] * .85, away), lerp(look[1], Math.max(p[1] * .6, .7), away), lerp(look[2], Math.min(z, -4), away)); eye = V(lerp(eye[0], clamp(p[0] * .3, -2, 2), away), eye[1] + away * (six ? 1.5 : .9), lerp(eye[2], clamp(z * .42 + 1.5, -9, 3), away)); fov = lerp(fov, six ? tall ? 40 : 30 : tall ? 47 : 34, away); pace = 7;
+        const p = d.ball.p, since = d.time - d.hitAt, away = ease((since - .1) / .85), z = clamp(p[2], -30, 1), six = hit.carry > 23 && hit.rise > .2, both = team?.running ? 1.1 : 0;
+        look = V(lerp(look[0], p[0] * .85, away), lerp(look[1], Math.max(p[1] * .6, .7), away), lerp(look[2], Math.min(z, -4), away)); eye = V(lerp(eye[0], clamp(p[0] * .3, -2, 2), away), eye[1] + away * (six ? 1.5 : .9 + both), lerp(eye[2], clamp(z * .42 + 1.5, -9, 3) + both * 1.6, away)); fov = lerp(fov, six ? tall ? 40 : 30 : tall ? 47 + both * 6 : 34 + both * 5, away); pace = 7;
       }
     }
-    const k = this.cut ? 1 : 1 - Math.exp(-dt * pace); this.cut = false; this.eye.lerp(this.want.set(eye[0], eye[1], eye[2]), k); this.look.lerp(this.want.set(look[0], look[1], look[2]), k);
+    const k = this.cut ? 1 : 1 - Math.exp(-dt * pace); if (this.cut) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); } this.cut = false; this.eye.lerp(this.want.set(eye[0], eye[1], eye[2]), k); this.look.lerp(this.want.set(look[0], look[1], look[2]), k);
     this.shake = Math.max(0, this.shake - dt * 5); const c = this.camera, q = this.shake * this.shake * .035; c.position.copy(this.eye); c.position.x += Math.sin(m.now * 71) * q; c.position.y += Math.sin(m.now * 93) * q; c.lookAt(this.look); fov = lerp(c.fov, fov, k); if (Math.abs(fov - c.fov) > .01) { c.fov = fov; c.updateProjectionMatrix(); }
   }
 }

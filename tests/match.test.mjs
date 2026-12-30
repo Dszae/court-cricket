@@ -1,0 +1,66 @@
+// Whole games played through match.js, with a stand-in for the graphics chip.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import * as THREE from 'three';
+import {Match, LETGO, judgeRelease} from '../src/match.js';
+import {seeded} from '../src/brain.js';
+import {mySide, rival} from '../src/cup.js';
+import {QUALITY, SWING} from '../src/config.js';
+import {file, json} from './help.mjs';
+
+const buffer = f => { const b = readFileSync(file(f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, bodies = ['batter', 'bowler', 'umpire'];
+const info = {court: json('assets/court/court.json'), ...Object.fromEntries(bodies.map(b => [b, json(`assets/players/${b}.json`)]))}, data = {court: buffer('assets/court/court.bin'), ...Object.fromEntries(bodies.map(b => [b, buffer(`assets/players/${b}.bin`)]))};
+const maps = new Proxy({}, {get: (o, k) => o[k] ??= new THREE.Texture(), ownKeys: () => []}), renderer = {clear() {}, render() {}, setRenderTarget() {}, setClearColor() {}};
+const open = (seed, tell) => new Match(renderer, {data, maps}, info, tell, QUALITY.low, seeded(seed));
+// Plays like a fair player would until the game is over. Returns everything the match told the app.
+function play(options, {seed = 7, late = 0, each = () => {}, setup = () => {}, limit = 40000} = {}) {
+  const told = []; let end = null; const m = open(seed, (kind, d) => { if (kind !== 'roll' && kind !== 'step') told.push([kind, d]); if (kind === 'over') end = d; }); setup(m); m.start(options);
+  for (let i = 0; !end && i < limit; i++) {
+    if (m.phase === 'choose') { const can = told.findLast(([k]) => k === 'choose')[1].filter(b => b.can); m.choose(can[0].i); } else if (m.phase === 'aim') { m.point(.05, .1); m.bowl(); } else if (m.phase === 'break') m.resume();
+    if (m.phase === 'ready' && m.bowling && m.clock > LETGO - .02) m.letGo(); const d = m.delivery; if (m.phase === 'ball' && m.mine && d.swungAt === null && d.time >= d.ideal.t - SWING.lead + late) m.swing({aim: (i % 7 - 3) * .2, loft: i % 3 > 0, power: 1});
+    if (m.phase === 'result' || m.phase === 'intro') m.skip(); m.update(1 / 30); each(m, i);
+  }
+  return {m, told, end, results: told.filter(([k]) => k === 'result').map(([, d]) => d)};
+}
+const teams = () => [mySide('Asha', 'campus'), rival(seeded(4))];
+
+test('a full match is played by both sides and ends with a result', () => {
+  for (const [first, rules] of [[0, 'campus'], [1, 'standard']]) {
+    const {end, results, told} = play({mode: 'quick', level: 'intermediate', overs: 1, rules, teams: teams(), first}, {seed: 11 + first}); assert.ok(end?.game.result, 'it finished'); assert.ok(end.game.innings.length >= 2); assert.ok(told.some(([k]) => k === 'break') && told.some(([k]) => k === 'aim') && told.some(([k]) => k === 'choose'));
+    for (const s of end.game.innings) assert.equal(s.score, s.batters.reduce((n, b) => n + b.runs, 0) + Object.values(s.extras).reduce((a, b) => a + b, 0)); assert.ok(results.some(r => r.mine) && results.some(r => !r.mine));
+  }
+});
+test('a run chase stops at the target or when the side is out', () => { const {end} = play({mode: 'match', level: 'beginner', overs: 2, teams: teams()}); const s = end.game.innings[0]; assert.equal(end.game.innings.length, 1); assert.ok(s.over && s.target > 0); assert.equal(end.game.result.winner === 0, s.score >= s.target); });
+test('Six Challenge ends on a missed ball, and Time Challenge on the clock', () => {
+  const six = play({mode: 'six', level: 'beginner'}, {late: .4}); assert.ok(six.end.innings.over); assert.ok(six.results.length <= 2);
+  const time = play({mode: 'time', level: 'intermediate'}); assert.equal(time.end.innings.over.why, 'Time is up'); assert.ok(time.end.innings.balls > 8, `${time.end.innings.balls} balls`);
+});
+test('practice gives the chosen delivery and never ends by itself', () => { const {end, results} = play({mode: 'practice', level: 'expert'}, {limit: 1200, setup: m => { m.practice.type = 'googly'; }}); assert.equal(end, null); assert.ok(results.length > 2 && results.every(r => r.thrown.name === 'Googly')); });
+test('a replay shows exactly the ball that was played', () => {
+  const live = [], again = []; let last, shown; const seen = m => { const d = m.delivery; if (d?.result && m.phase === 'result' && last !== m.tape && m.tape.kind) { last = m.tape; live.push([m.tape.seed, d.result.how, d.hitAt, d.caught]); } };
+  const m = open(23, () => {}); m.start({mode: 'quick', level: 'intermediate', overs: 2, rules: 'campus', teams: teams(), first: 0}); m.manual = true; let called = false;
+  for (let i = 0; i < 30000 && again.length < 4 && m.phase !== 'over'; i++) {
+    if (m.phase === 'choose') m.choose([0, 2, 3, 4].find(k => m.innings.last !== k)); else if (m.phase === 'aim') { m.bowl(); } else if (m.phase === 'break') m.resume(); else if (m.phase === 'intro') m.skip();
+    const d = m.delivery; if (m.phase === 'ready') called = false; if (m.phase === 'ball' && m.mine && d.swungAt === null && d.time >= d.ideal.t - SWING.lead + .03) m.swing({aim: .4 - i % 3 * .4, loft: i % 2 > 0, power: 1}); if (m.phase === 'ball' && m.mine && d.hit && !called) { called = true; m.call(true); }
+    m.update(1 / 30); seen(m); if (m.phase === 'replay' && shown !== m.tape) { shown = m.tape; const e = m.delivery; let k = 0; while (!e.result && k++ < 4000) m.play(1 / 240); again.push([m.tape.seed, e.result.how, e.hitAt, e.caught]); }
+  }
+  assert.ok(again.length >= 2, `${again.length} replays`); assert.deepEqual(again, live.slice(0, again.length));
+});
+test('letting go late is a no-ball, and a clean release is the most accurate', () => { assert.equal(judgeRelease(LETGO + .09).noball, true); assert.equal(judgeRelease(LETGO + .05).noball, false); assert.ok(judgeRelease(LETGO).wild < judgeRelease(LETGO - .05).wild && judgeRelease(LETGO - .05).wild < judgeRelease(LETGO - .3).wild); assert.ok(judgeRelease(null).wild > 2); });
+
+test('a solo game after a full match carries nothing over from it', () => {
+  const told = []; const m = open(5, (kind, d) => told.push([kind, d])); m.start({mode: 'quick', level: 'intermediate', overs: 1, rules: 'campus', teams: teams(), first: 0}); m.stop(); told.length = 0; m.start({mode: 'six', level: 'expert'});
+  for (let i = 0; i < 2000 && !told.some(([k]) => k === 'result'); i++) m.update(1 / 60);
+  const result = told.find(([k]) => k === 'result')[1]; assert.equal(result.game, null); assert.equal(result.lost, true); m.stop(); m.update(1 / 60);
+});
+
+test('feet and hands land where they are sent, and the batter stands on the floor', () => {
+  const m = open(3, () => {}), miss = (r, bone, to) => Math.hypot(...to.map((v, i) => r.at(bone)[i] - v));
+  for (const r of [m.batter.rig, m.bowler.rig, m.umpire.rig]) {
+    r.reset(); r.torso([0, r.hip * .9, 0], 0, 0, 0, 0, 0, 0); r.foot('Left', .16, 0, .15, 0); r.foot('Right', -.16, 0, -.1, 0); r.hand('Left', [.3, r.hip * .95, .25], [.5, -.7, .3]); r.forward();
+    assert.ok(miss(r, 'LeftFoot', [.16, r.ankle, .15]) < .005); assert.ok(miss(r, 'RightFoot', [-.16, r.ankle, -.1]) < .005); assert.ok(miss(r, 'LeftHand', [.3, r.hip * .95, .25]) < .005);
+  }
+  m.start({mode: 'six', level: 'beginner'}); while (m.phase !== 'ready' || m.clock < -1) m.update(1 / 60);
+  for (const side of ['LeftFoot', 'RightFoot']) assert.ok(Math.abs(m.batter.rig.at(side)[1] - m.batter.rig.ankle) < .01, side);
+});

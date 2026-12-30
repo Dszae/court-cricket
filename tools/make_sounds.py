@@ -56,3 +56,19 @@ for b in range(bars):
     for i in (0, 3, 4, 7): put(low * (.8 if i in (0, 4) else .45), at + i * beat / 2)
     for i in (1, 2, 3, 5, 6, 6.5, 7): put(high * (.3 if i % 1 == 0 else .18), at + i * beat / 2)
 save('music', song, .5)
+
+# Added for the full match. Left and right versions stand in for position, because expo-audio can't pan.
+def sides(name, x, peak):
+    lag = int(.0005 * R); far = np.concatenate([np.zeros(lag), x[:-lag]]) * .3
+    for end, pair in (('l', (x, far)), ('r', (far, x))):
+        both = np.stack(pair, 1); both = both / abs(both).max() * peak
+        with wave.open(str(OUT / f'{name}-{end}.wav'), 'wb') as f: f.setnchannels(2); f.setsampwidth(2); f.setframerate(R); f.writeframes((both * 32767).astype('<i2').tobytes())
+
+
+def load(name):
+    with wave.open(str(OUT / f'{name}.wav'), 'rb') as f: return np.frombuffer(f.readframes(f.getnframes()), '<i2') / 32767
+
+
+sides('wall', load('wall'), .75); sides('catch', load('catch'), .85)
+a = t(.9); save('rim', sum(g * np.sin(2 * np.pi * f * a) * np.exp(-a * d) for f, g, d in ((523, 1, 6), (1187, .6, 8), (1911, .4, 11), (2790, .25, 15))) + band(rng.normal(size=a.size), 800, 4000) * np.exp(-a * 120) * .8, .6)
+a = t(.12); save('step', band(rng.normal(size=a.size), 120, 900) * np.exp(-a * 70) + np.sin(2 * np.pi * 85 * a) * np.exp(-a * 60) * .7, .35)

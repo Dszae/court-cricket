@@ -1,6 +1,6 @@
 # Court Cricket
 
-> Free 3D cricket batting game for the web and Android, set on the basketball court at Thapathali Campus, Kathmandu, Nepal. Made by Dipesh Sapkota (Dszae), a Computer Engineering student at IOE Thapathali Campus. Unofficial and not endorsed by the campus.
+> Free 3D cricket game for the web and Android, set on the basketball court at Thapathali Campus, Kathmandu, Nepal. Made by Dipesh Sapkota (Dszae), a Computer Engineering student at IOE Thapathali Campus. Unofficial and not endorsed by the campus.
 
 - [Play in the browser](https://court-cricket.vercel.app/)
 - [How to play, rules and questions](https://court-cricket.vercel.app/about)

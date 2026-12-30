@@ -125,10 +125,11 @@ export class Rig {
   keep() { this.old.q.set(this.lq); this.old.p[0] = this.lp[0]; this.old.p[1] = this.lp[1]; this.old.p[2] = this.lp[2]; }
   from(k) { if (k <= 0) return; for (let i = 0; i < this.n; i++) this.put(this.lq, i, blend(this.get(this.lq, i), this.get(this.old.q, i), k)); for (let a = 0; a < 3; a++) this.lp[a] = lerp(this.lp[a], this.old.p[a], k); }
   // Two-bone reach. pole: the way the elbow or knee points.
-  limb(size, upper, lower, target, pole, restDir, restPole) {
+  limb(size, upper, lower, end, target, pole, restPole) {
+    const [thigh, shin] = (this.lies ??= {})[upper] ??= [unit(plus(this.restAt(lower), this.restAt(upper), -1)), unit(plus(this.restAt(end), this.restAt(lower), -1))].map(v => v.slice());       // how the two bones really lie at rest: the legs stand a little apart
     this.carry(this.id[upper]); const [a, b] = size, from = this.at(upper), to = plus(target, from, -1), reach = clamp(Math.sqrt(dot(to, to)), .12, (a + b) * .999), dir = unit(to), out = unit(plus(pole, dir, -dot(pole, dir)));
     const c = (a * a + reach * reach - b * b) / (2 * a * reach), h = a * Math.sqrt(Math.max(0, 1 - c * c)), joint = V(dir[0] * a * c + out[0] * h, dir[1] * a * c + out[1] * h, dir[2] * a * c + out[2] * h);
-    this.aim(upper, restDir, restPole, joint, pole); this.aim(lower, restDir, restPole, V(dir[0] * reach - joint[0], dir[1] * reach - joint[1], dir[2] * reach - joint[2]), pole);
+    this.aim(upper, thigh, restPole, joint, pole); this.aim(lower, shin, restPole, V(dir[0] * reach - joint[0], dir[1] * reach - joint[1], dir[2] * reach - joint[2]), pole);
   }
   torso(at, hipYaw, hipPitch, hipRoll, yaw, pitch, roll, look) {
     const low = euler(hipYaw, hipPitch, hipRoll), top = euler(yaw, pitch, roll); this.top = Q().slice(); this.top[0] = top[0]; this.top[1] = top[1]; this.top[2] = top[2]; this.top[3] = top[3];
@@ -141,12 +142,12 @@ export class Rig {
   // hand: where the wrist goes. elbow is in the chest's own terms. fingers and palm aim the hand.
   hand(side, target, elbow, curl = .35, fingers, palm, shrug = 0) {
     const s = side === 'Left' ? 1 : -1, out = s > 0 ? X : NX; this.turn(side + 'Shoulder', shrug ? mul(this.top, about(0, 0, 1, s * shrug)) : this.top);
-    this.limb(this.arm, side + 'Arm', side + 'ForeArm', target, spin(this.top, elbow), out, BEHIND);
+    this.limb(this.arm, side + 'Arm', side + 'ForeArm', side + 'Hand', target, spin(this.top, elbow), BEHIND);
     if (fingers) this.aim(side + 'Hand', out, DOWN, fingers, palm); else { const i = this.id[side + 'Hand']; this.put(this.lq, i, this.get(this.rq, i)); this.world(i, mul(this.get(this.wq, this.parent[i]), this.get(this.rq, i))); }
     this.curl(side, curl);
   }
   foot(side, x, y, z, yaw, pitch = 0) {
-    this.limb(this.leg, side + 'UpLeg', side + 'Leg', V(x, y + this.ankle, z), V(Math.sin(yaw), 0, Math.cos(yaw)), DOWN, AHEAD); this.turn(side + 'Foot', euler(yaw, pitch));
+    this.limb(this.leg, side + 'UpLeg', side + 'Leg', side + 'Foot', V(x, y + this.ankle, z), V(Math.sin(yaw), 0, Math.cos(yaw)), AHEAD); this.turn(side + 'Foot', euler(yaw, pitch));
     const i = this.id[side + 'ToeBase']; this.put(this.lq, i, this.get(this.rq, i));
   }
   curl(side, k) {
