@@ -6,7 +6,7 @@ const LIVE = 1;       // layer for what moves and casts a shadow
 export const live = o => { o.traverse(m => m.layers.enable(LIVE)); return o; };
 const linear = s => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = pow(vColor.rgb, vec3(2.2));'); };       // colours are stored the way screens show them
 export const still = o => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
-const LIGHT = {day: {court: '#ffffff', sky: '#ffffff', sun: '#fff1da', sunny: 2.0, open: 1.2}, evening: {court: '#e39a72', sky: '#e9a183', sun: '#ffb27a', sunny: 1.45, open: .8}};
+const LIGHT = {day: {court: '#ffffff', sky: '#ffffff', sun: '#fff1da', sunny: 2.0, open: 1.2}, evening: {court: '#e2b79c', sky: '#ecc0a8', sun: '#ffb27a', sunny: 1.45, open: .8}};
 
 function slab([x0, x1, z0, z1], y, material) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z0, x1, y, z0, x0, y, z1, x1, y, z1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2)); g.setIndex([0, 2, 1, 1, 2, 3]); return still(new THREE.Mesh(g, material));
