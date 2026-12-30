@@ -12,15 +12,22 @@ const pictures = {
 };
 export const info = {court: require('../assets/court/court.json'), batter: require('../assets/players/batter.json'), bowler: require('../assets/players/bowler.json'), umpire: require('../assets/players/umpire.json')};
 
+// In an installed Android app a picture starts as a resource name. expo-gl needs a real file, so have it copied out.
+async function local(source) {
+  const asset = Asset.fromModule(source);
+  if (Platform.OS === 'android' && asset.localUri && !asset.localUri.startsWith('file://')) asset.downloaded = false;
+  return asset.downloadAsync();
+}
+
 async function bytes(source) {
-  const asset = await Asset.fromModule(source).downloadAsync();
+  const asset = await local(source);
   if (Platform.OS === 'web') return (await fetch(asset.uri)).arrayBuffer();
   const {File} = require('expo-file-system'), data = await new File(asset.localUri).bytes();
   return data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer;
 }
 
 async function picture(source) {
-  const asset = await Asset.fromModule(source).downloadAsync(), t = new THREE.Texture();
+  const asset = await local(source), t = new THREE.Texture();
   if (Platform.OS === 'web') {
     const image = new Image(); image.src = asset.uri; await image.decode(); t.image = image;
   } else {
