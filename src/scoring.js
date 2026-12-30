@@ -1,6 +1,6 @@
 // The rules of each mode. Plain data in, plain data out.
 export const MODES = {
-  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. A dot ball is out. So is anything over either side line.', rules: {side: 'any', wides: false}},
+  six: {name: 'Six Challenge', about: 'Hit a six within six balls and you get six more. A dot ball is out unless you defended it. So is anything over either side line.', rules: {side: 'any', wides: false}},
   match: {name: 'Run Chase', about: 'Chase a target. Normal rules, but a ball hit over a side line without bouncing is out.', rules: {side: 'air', wides: true}},
   practice: {name: 'Practice', about: 'Pick a delivery and bat as long as you like. Nothing counts against you.', rules: {side: 'air', wides: false}},
 };
@@ -18,7 +18,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : word.endsWith('x') ? '
 
 // Adds one finished ball. result: {kind: runs | dot | wide | out, runs, why, how}
 export function tally(was, result) {
-  const s = {...was, batters: was.batters.map(b => ({...b})), bowler: {...was.bowler}}, {kind, runs} = result, me = s.batters[s.striker], practice = s.mode === 'practice', lost = kind === 'out' || s.mode === 'six' && kind === 'dot';
+  const s = {...was, batters: was.batters.map(b => ({...b})), bowler: {...was.bowler}}, {kind, runs} = result, me = s.batters[s.striker], practice = s.mode === 'practice', lost = kind === 'out' || s.mode === 'six' && kind === 'dot' && result.how !== 'defended';
   s.recent = [...was.recent, kind === 'wide' ? runs ? 'Wd' : '·' : lost ? 'W' : String(runs || '·')].slice(-12); s.score += runs; s.bowler.runs += runs;
   if (kind === 'wide' && runs) s.extras += runs;       // it doesn't use up a ball
   else {

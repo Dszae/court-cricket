@@ -1,5 +1,5 @@
 // The bowler after he has bowled: he reads the ball, runs, dives his hands at it, catches or stops it, and throws in.
-import {COURT, RUN} from './config.js';
+import {COURT, ONE_HAND, RUN} from './config.js';
 import {copyBall, clamp} from './physics.js';
 const LOOK = 1 / 80;       // looking ahead can be coarser than the game itself
 
@@ -16,7 +16,7 @@ export function makeFielder(world, skill, random = Math.random) {
     const b = copyBall(d.ball), path = []; let landed = d.landed || d.touched;
     for (let i = 0; i < 7 / LOOK; i++) {
       const e = world.advance(b, LOOK); if (e) landed = true;
-      if (i % 2) path.push({t: (i + 1) * LOOK, p: [b.p[0], b.p[2]], y: b.p[1], landed, speed: Math.hypot(...b.v)});
+      if (i % 2) path.push({t: (i + 1) * LOOK, p: [b.p[0], b.p[2]], y: b.p[1], landed, bounces: b.bounces, speed: Math.hypot(...b.v)});
       if (b.p[2] < -COURT.front || b.rolling && Math.hypot(b.v[0], b.v[2]) < .05) break;
     }
     return path;
@@ -31,7 +31,7 @@ export function makeFielder(world, skill, random = Math.random) {
     }
     if (!best) { const last = path[path.length - 1]; best = last ? {...last, spare: -1} : null; }
     if (!best) return;
-    f.goal = best; f.mode = 'chase'; f.due = d.time + best.t;
+    f.goal = best; f.mode = 'chase'; f.due = d.time + best.t; f.oneHand = f.luck < ONE_HAND && best.bounces === 1 && !d.touched;       // decided early, so he reaches with one hand
     // A catch gets harder with the ball's speed and easier with time to settle under it.
     f.sure = clamp(.5 + best.t * .35 + best.spare * .25 - Math.max(0, best.speed - 13) * .035, .08, .98) * skill.hands;
   }
@@ -51,16 +51,16 @@ export function makeFielder(world, skill, random = Math.random) {
     if (!d.landed && !d.touched) {
       if (f.luck < f.sure) { f.mode = 'got'; f.gotAt = d.time; d.caught = d.held = true; }
       else { f.mode = 'drop'; f.dropped = true; d.touched = true; d.ball.v = [d.ball.v[0] * .18 + (f.luck - .5) * 3, 1.2, d.ball.v[2] * .15]; d.ball.spin = [0, 0, 0]; f.mode = 'chase'; ready = d.time + .55; f.luck = 1; rethink(d); }
-    } else if (near < .75) { f.mode = 'got'; f.gotAt = d.time; d.held = true; }
+    } else if (near < .75) { f.mode = 'got'; f.gotAt = d.time; d.held = true; f.oneHand &&= d.ball.bounces === 1 && !d.ball.rolling && !d.touched; d.caught = f.oneHand; }
   }
   // Runs are what the batters can finish before the ball is back at the stumps.
   function judge(d) {
-    if (d.caught) return {kind: 'out', runs: 0, why: 'Caught by the bowler', how: 'caught'};
+    if (d.caught) return {kind: 'out', runs: 0, why: f.oneHand ? 'One drop, one hand' : 'Caught by the bowler', how: 'caught'};
     const time = f.mode === 'got' ? f.gotAt : null;
     if (time === null && d.time - base < 11) return null;
     const p = f.p, home = Math.min(Math.hypot(p[0], p[1]), Math.hypot(p[0], p[1] + COURT.pitch)), back = (time ?? d.time) - base + (home > 2 ? RUN.release : 0) + home / RUN.throwing;
     const runs = d.far < 5 ? 0 : Math.min(d.ball.p[2] > 0 ? 1 : RUN.most, Math.floor(back / RUN.single));       // nobody runs for a ball dropped at their feet
-    return runs ? {kind: 'runs', runs, why: '', how: 'fielded'} : {kind: 'dot', runs: 0, why: 'Fielded, no run', how: 'fielded'};
+    return runs ? {kind: 'runs', runs, why: '', how: 'fielded'} : {kind: 'dot', runs: 0, why: 'Fielded, no run', how: d.plan.defend ? 'defended' : 'fielded'};
   }
   return f;
 }

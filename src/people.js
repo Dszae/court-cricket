@@ -99,7 +99,7 @@ const YAWL = [[-.42, 0], [-.1, -.15], [.5, 0]], TIPL = [[-.42, .3], [-.16, -.35]
 export class Bowler {
   constructor(info, buffer, texture) { this.rig = new Rig(info, buffer, texture); this.state = 'mark'; this.run = 0; this.reach = 0; this.since = 0; }
   hand() { return mix(this.rig.at('RightHand'), this.rig.at('RightHandMiddle2'), 1.05); }
-  palms() { return mix(this.hand(), mix(this.rig.at('LeftHand'), this.rig.at('LeftHandMiddle2'), 1.05), .5); }
+  palms() { return this.one ? this.hand() : mix(this.hand(), mix(this.rig.at('LeftHand'), this.rig.at('LeftHandMiddle2'), 1.05), .5); }
   enter(state, now) { if (this.state !== state) { this.rig.keep(); this.state = state; this.since = now; } return now - this.since; }
   update(now, dt, t, {watch, field, delivery}) {
     const r = this.rig;
@@ -122,7 +122,7 @@ export class Bowler {
   }
   // Knees bent and hands ready, a run to the ball, then both hands go to it.
   field(now, dt, watch, f, d) {
-    const r = this.rig, age = this.enter('field', now), x = f ? f.p[0] : .55, z = f ? f.p[1] : -16.4, yaw = f ? f.face : 0, v = f ? f.v : 0, got = f?.mode === 'got', goal = f?.goal;
+    const r = this.rig, age = this.enter('field', now), one = this.one = !!f?.oneHand, x = f ? f.p[0] : .55, z = f ? f.p[1] : -16.4, yaw = f ? f.face : 0, v = f ? f.v : 0, got = f?.mode === 'got', goal = f?.goal;
     const left = f && d && goal && goal.spare > -.5 ? f.due - d.time : 9, want = got ? 1 : f?.mode === 'chase' && (left < .42 || f.gap < 1.5) ? 1 : 0; this.reach += clamp(want - this.reach, -dt / .35, dt / .28); const k = ease(this.reach), held = got ? now - (this.caughtAt ??= now) : (this.caughtAt = undefined, 0);
     const ball = got ? V(x + Math.sin(yaw) * .34, lerp(f.low ?? 1, 1.18, ease(held / .5)), z + Math.cos(yaw) * .34) : f && f.gap < 2 ? V(d.ball.p[0], d.ball.p[1], d.ball.p[2]) : goal ? V(goal.p[0], goal.y, goal.p[1]) : V(x, 1, z); if (!got && f) f.low = clamp(ball[1], .08, 2.2);
     const low = k * clamp(1.05 - ball[1], 0, 1), fx = Math.sin(yaw), fz = Math.cos(yaw), run = clamp(v / 2.4, 0, 1) * (1 - .75 * low);
@@ -134,7 +134,7 @@ export class Bowler {
     if (d?.caught && held > .7) r.clip('cheer', held - .7, ease((held - .7) / .4), x, z, yaw);
     else if (k > 0) {       // hands to the ball, palms either side of it
       r.forward(); const top = r.get(r.wq, r.id.Spine2); r.top = top.slice(); const rest = r.get(r.bq, r.id.Spine2), t = spin(top, spin([-rest[0], -rest[1], -rest[2], rest[3]], V(0, 0, 1))); r.top = [0, Math.sin(Math.atan2(t[0], t[2]) / 2), 0, Math.cos(Math.atan2(t[0], t[2]) / 2)];
-      for (const [side, s] of SIDES) { const wrist = r.at(side + 'Hand'), aim = plus(plus(ball, V(fz * s, 0, -fx * s), .05), unit(plus(ball, r.at(side + 'Arm'), -1)), -.1), way = unit(plus(ball, r.at(side + 'Arm'), -1)); r.hand(side, mix(wrist, aim, k), V(s * .7, -.6, -.2), .45, way, V(-fz * s * .8, ball[1] > 1.3 ? -.1 : .5, fx * s * .8)); }
+      for (const [side, s] of SIDES) { if (one && side === 'Left') continue; const wrist = r.at(side + 'Hand'), aim = plus(plus(ball, V(fz * s, 0, -fx * s), .05), unit(plus(ball, r.at(side + 'Arm'), -1)), -.1), way = unit(plus(ball, r.at(side + 'Arm'), -1)); r.hand(side, mix(wrist, aim, k), V(s * .7, -.6, -.2), .45, way, V(-fz * s * .8, ball[1] > 1.3 ? -.1 : .5, fx * s * .8)); }
     }
     r.from(1 - ease(age / .28)); r.finish();
   }

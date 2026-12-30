@@ -4,7 +4,7 @@ A batting game for Android and iOS, played on the basketball court at Thapathali
 
 ## How to play
 
-You bat. The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. The bowler fields his own bowling. He runs, stops the ball, and catches it if you hit it in the air within his reach. Shorter hits are worth the runs you can finish before he throws it back.
+You bat. The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. The bowler fields his own bowling. He runs, stops the ball, and catches it if you hit it in the air within his reach. One drop, one hand counts too: now and then he takes the ball one-handed after a single bounce, and that's out. Shorter hits are worth the runs you can finish before he throws it back.
 
 - Swipe up to loft the ball, down to keep it on the ground. Lean the swipe left or right to aim. Tap to defend.
 - The bat starts moving as soon as the swipe does, about 0.16 s before it meets the ball.
@@ -12,7 +12,7 @@ You bat. The boundary is the painted rectangle of the basketball court, and only
 
 Three modes:
 
-- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out. So is anything over the Library or H Block side line. A ball that goes behind you isn't out, but if it brings no run it's still a dot.
+- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended it. So is anything over the Library or H Block side line. A ball that goes behind you isn't out, but if it brings no run it's still a dot.
 - **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over a side line is out only if the ball hasn't bounced.
 - **Practice.** Pick the delivery and bat as long as you like.
 

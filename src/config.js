@@ -30,4 +30,5 @@ export const DELIVERIES = {
   slower: {name: 'Slower ball', pace: [15.5, 18], length: [3.6, 5.6], line: [-.05, .2]},
 };
 export const TIMING = {perfect: .018, good: .042, fair: .085};       // seconds off the ideal moment
+export const ONE_HAND = .12;       // how often he holds a one-handed catch after one bounce, which is out
 export const RUN = {single: 2.75, release: .7, throwing: 24, most: 3};       // how long a run takes, and how fast the ball comes back
