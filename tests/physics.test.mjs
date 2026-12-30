@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, legBefore, size, STEP} from '../src/physics.js';
+import {Batter} from '../src/people.js';
+import {BALL, DELIVERIES, LEVELS, SWING} from '../src/config.js';
+import {ball, deg, file as fileAt, json, many, plain, random, real, reseed} from './help.mjs';
+
+test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
+test('a hit onto either backboard is six, the post under it is not', () => {
+  const hit = (p, v, bounced = false) => { const d = makeDelivery(real, bowl(() => .5)); Object.assign(d, {hit: {edged: false}, hitAt: 0, landed: bounced}); Object.assign(d.ball, {p, v, spin: [0, 0, 0], swing: 0}); for (let i = 0; !d.result && i < 5000; i++) d.step(STEP); return d; };
+  for (const d of [hit([0, 3.4, -20], [0, 0, -15]), hit([0, 3.4, -20], [0, 0, -15], true), hit([0, 3.4, .5], [0, 1, 10])]) { assert.ok(d.glass); assert.deepEqual([d.result.kind, d.result.runs, d.result.why], ['runs', 6, 'Off the backboard']); }
+  const post = hit([0, 1.5, 2.5], [0, 0, 12]); assert.ok(post.touched && !post.glass && post.result.runs !== 6);
+});
+test('ground shots into the gap beat the bowler, and straight at him do not', () => { assert.ok(many(40, () => ball(0, {loft: false, aim: 10 * deg})).filter(d => d.result.runs === 4).length > 24); assert.ok(many(30, () => ball(0, {loft: false})).every(d => d.result.how === 'fielded')); });
+test('the frame rate does not change what happens', () => { for (let i = 0; i < 12; i++) { const s = reseed(), late = (i - 6) * .012, run = frame => { reseed(s); const d = ball(late, {aim: i * .05}, {frame}); return [d.result.kind, d.result.runs, d.hit?.speed || 0]; }, a = run(1 / 30); for (const f of [1 / 60, 1 / 144]) { const b = run(f); assert.deepEqual(b.slice(0, 2), a.slice(0, 2)); assert.ok(Math.abs(a[2] - b[2]) < .4, `${a[2]} ${b[2]}`); } } });
+test('each delivery pitches where it should, and they differ', () => {
+  const l = {...LEVELS.intermediate, scatter: 0}; for (const [k, d] of Object.entries(DELIVERIES)) for (let i = 0; i < 6; i++) {
+    const t = bowl(random, {level: l, type: k}), b = {...t.ball, p: [...t.ball.p], v: [...t.ball.v], spin: [...t.ball.spin]}; let first = null; while (b.p[2] < -.05) { plain.advance(b); if (b.bounces && first === null) first = -b.p[2]; }
+    if (d.length) assert.ok(first > d.length[0] - .35 && first < d.length[1] + .35, `${k} pitched at ${first}`); else assert.ok(first === null || first < 1.2, `${k} bounced`); assert.ok(Math.abs(b.p[0]) < .45, `${k} line ${b.p[0]}`);
+  }
+  const turn = k => { const b = bowl(random, {level: l, type: k}).ball; let was = 0; while (!b.bounces) { was = b.v[0]; plain.advance(b); } return b.v[0] - was; }; assert.ok(turn('legbreak') > .4 && turn('offbreak') < -.4, `${turn('legbreak')} ${turn('offbreak')}`);
+  const height = k => forecast(bowl(random, {level: l, type: k}).ball, 0).at[1]; assert.ok(height('bouncer') > .85 && height('short') > height('good') && height('good') > height('yorker') + .15, `${['bouncer', 'short', 'good', 'yorker'].map(height)}`);
+});
+test('physics: energy only falls, spin follows friction, nothing passes through the backboard', () => {
+  const b = newBall([0, 3, -5], [2, 0, -6]), energy = () => .5 * dot2(b.v) + 9.81 * b.p[1]; const dot2 = v => v[0] ** 2 + v[1] ** 2 + v[2] ** 2; let e = energy(); for (let i = 0; i < 2400; i++) { plain.advance(b); const now = energy(); assert.ok(now <= e + .03); e = now; assert.ok(b.p[1] > BALL.radius - .001); } assert.ok(b.rolling); assert.ok(Math.abs(b.spin[0] - b.v[2] / BALL.radius) < 1e-6);
+  for (const v of [8, 20, 45]) { const c = newBall([0, 3.4, -20], [0, 0, -v]); let hit = null; for (let i = 0; i < 200 && !hit; i++) hit = plain.advance(c); assert.equal(hit?.what, 'board', `at ${v} m/s`); assert.ok(c.v[2] > 0); }
+});
+test('the bat moves without jumps, and different swipes are different shots', () => {
+  const t = bowl(random, {type: 'good'}).ball, names = new Set(); for (const shot of [{}, {loft: false}, {aim: .4, loft: false}, {aim: 1, loft: false}, {aim: 1.45, loft: false}, {aim: -.35, loft: false}, {aim: -.6, loft: false}, {aim: -1.1, loft: false}, {defend: true}]) {
+    const p = planShot(t, shot); names.add(p.name); let last = null; for (let s = -SWING.lead; s <= SWING.follow; s += .002) { const b = batAt(p, s), tip = b.hands.map((v, i) => v + b.down[i] * .72); assert.ok(Math.abs(size(b.down) - 1) < .02 && Math.abs(size(b.face) - 1) < .02); if (last) assert.ok(Math.hypot(...tip.map((v, i) => v - last[i])) < .12, `${p.name} jumps at ${s}`); last = tip; }
+  } assert.ok(names.size >= 8, [...names].join());
+});
+test('a defended ball comes back off the bat, never through it', () => {
+  for (const d of many(80, () => ball(0, {defend: true}, {field: false}))) if (d.hit && !d.hit.edged) assert.ok(d.ball.p[2] < d.hit.at[2] + .1, `ended at ${d.ball.p[2]}, met at ${d.hit.at[2]}`);
+});
+test('the ball stops at the batter\'s body, and that ball still ends', () => {
+  const thrown = {ball: newBall([-.45, .6, -8], [0, 1.9, 20])}, d = makeDelivery(plain, thrown, {}); let after = null; for (let i = 0; i < 1000 && !d.result; i++) if (d.step(STEP).some(e => e.kind === 'body')) after ??= d.ball.v[2];
+  assert.equal(d.result.why, 'Hit the body'); assert.ok(after !== null && after < 10, `went on at ${after} m/s`);
+});
+test('the body the ball hits is the body on the screen', () => {
+  const file = readFileSync(fileAt('assets/players/batter.bin')), man = new Batter(json('assets/players/batter.json'), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), null); man.lift = 1;
+  for (const shot of [null, {}, {loft: false}, {aim: 1.1}, {aim: -1.1}, {defend: true}]) {
+    const d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); d.time = d.ideal.t - SWING.lead; if (shot) { d.swing(shot); d.time = d.swungAt + d.plan.lead; } man.update(1, 0, {ready: true, delivery: d, watch: [0, 1, -5]});
+    const body = bodyAt(d.plan, d.moment()); for (const [i, name] of [[0, 'Hips'], [1, 'Neck'], [3, 'LeftLeg'], [5, 'RightLeg']]) { const gap = Math.hypot(...man.rig.at(name).slice(0, 3).map((v, k) => v - body[i][k])); assert.ok(gap < .16, `${JSON.stringify(shot)} ${name} is ${gap.toFixed(2)} m off`); }
+  }
+});
+test('levels change timing and accuracy, not only speed', () => { const good = level => many(60, () => ball(.05, {}, {level})).filter(d => d.result.runs === 6).length; assert.ok(good('beginner') > good('expert')); const spread = level => { const x = many(200, () => forecast(bowl(random, {level: LEVELS[level], type: 'good'}).ball, 0).at[0]), m = x.reduce((a, b) => a + b) / 200; return x.reduce((a, b) => a + (b - m) ** 2, 0); }; assert.ok(spread('beginner') > spread('expert') * 1.3); });
+test('spin and seam change the ball, not just its name', () => {
+  const l = {...LEVELS.intermediate, scatter: 0}, after = type => { const b = bowl(() => .5, {level: l, type, spot: {x: 0, length: 4}}).ball; let was; while (!b.bounces) { was = b.v; plain.advance(b); } return {kept: b.v[2] / was[2], x: b.v[0] - was[0]}; };
+  const top = after('topspin'), slide = after('slider'); assert.ok(top.kept > slide.kept + .05, `${top.kept} ${slide.kept}`); assert.ok(after('googly').x < -.3 && after('legbreak').x > .3); assert.ok(after('legcutter').x > .1 && after('cutter').x < -.1);
+  const kick = r => { const b = bowl(() => r, {level: l, type: 'good'}).ball; let v = 0; while (!b.bounces) { v = b.v[0]; plain.advance(b); } return b.v[0] - v; }; assert.ok(kick(.95) - kick(.05) > .5);
+});
+test('a bowler can aim at a spot, and a wilder ball misses it by more', () => {
+  const at = (spot, wild) => { const b = bowl(random, {level: LEVELS.expert, type: 'medium', spot, wild}).ball; while (!b.bounces) plain.advance(b); return b.p; };
+  for (const spot of [{x: .3, length: 4}, {x: -.4, length: 6}, {x: 0, length: 2}]) { const p = at(spot, 0); assert.ok(Math.abs(p[0] - spot.x) < .06 && Math.abs(p[2] + spot.length) < .3, `${p} for ${spot.x} ${spot.length}`); }
+  const miss = wild => many(80, () => Math.abs(at({x: 0, length: 5}, wild)[2] + 5)).reduce((a, b) => a + b) / 80; assert.ok(miss(3) > miss(1) * 1.8);
+});
+test('the hoop is iron: a ball meets its ring and drops through its middle', () => {
+  const drop = x => { const b = newBall([x, 4.2, 1.44], [0, -9, 0]); for (let i = 0; i < 120; i++) { const e = real.advance(b); if (e?.what === 'rim') return 'rim'; if (b.p[1] < 2.5) return 'through'; } }; assert.equal(drop(.229), 'rim'); assert.equal(drop(0), 'through'); assert.equal(drop(.5), 'through');
+  for (const v of [12, 30, 45]) { const b = newBall([0, 3.005, -.2], [0, .3, v]); let e = null; for (let i = 0; i < 80 && !e; i++) e = real.advance(b); assert.equal(e?.what, 'rim', `went through the iron at ${v} m/s`); }
+});
+test('leg before follows Law 36', () => {
+  const at = (x, vx = 0) => newBall([x, .3, -1.3], [vx, 0, 20]); assert.ok(legBefore(at(0), 0, true)); assert.ok(!legBefore(at(0), -.3, true), 'pitched outside leg'); assert.ok(!legBefore(at(.3, -4), .3, true), 'hit outside off, playing a shot'); assert.ok(legBefore(at(.3, -4), .3, false), 'no shot offered'); assert.ok(!legBefore(at(0, 6), 0, true), 'going past off stump'); assert.ok(!legBefore(newBall([0, .8, -1.3], [0, 1, 20]), 0, true), 'going over');
+});
+test('stepping out meets the ball further down the pitch, and a body goes with it', () => {
+  const t = bowl(() => .5, {type: 'offbreak'}).ball, near = planShot(t, {}), far = planShot(t, {charge: true}); near.lead = far.lead = SWING.lead; assert.ok(near.at[2] - far.at[2] > 1.1 && far.t < near.t); assert.ok(bodyAt(far, 0, 1.2)[0][2] < bodyAt(near, 0)[0][2] - 1);
+  assert.equal(planShot(t, {aim: 1.3, loft: false}).name === 'Reverse sweep', forecast(t, -1.4).at[1] < .5);
+});

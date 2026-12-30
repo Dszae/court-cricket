@@ -7,8 +7,9 @@ import {useFonts, BarlowCondensed_500Medium, BarlowCondensed_600SemiBold, Barlow
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {Stage} from './src/stage';
-import {MODES, newInnings} from './src/scoring';
+import {MODES, newSolo} from './src/scoring';
 import {KEY, OLD, empty, record, repair} from './src/career';
+import {TIMES} from './src/light';
 import {closeSound, levels, openSound, play, wake} from './src/sound';
 import {Bar, C, Go, T} from './src/ui/parts';
 import {Awards, Card, Kit, Menu, Settings, Setup, Stats} from './src/ui/screens';
@@ -19,7 +20,7 @@ const CALLS = {bowled: 'BOWLED', caught: 'CAUGHT', side: 'OUT'};
 function Game() {
   useKeepAwake();
   const [save, setSave] = useState(null), [part, setPart] = useState(0), [screen, setScreen] = useState('loading'), [error, setError] = useState(null), [mode, setMode] = useState('six'), [paused, setPaused] = useState(false), [auto, setAuto] = useState('medium'), [attempt, setAttempt] = useState(0);
-  const [innings, setInnings] = useState(newInnings()), [call, setCall] = useState(null), [report, setReport] = useState(null), [thrown, setThrown] = useState(null), [replay, setReplay] = useState(false), [intro, setIntro] = useState(null), [end, setEnd] = useState({earned: [], best: false}), [type, setType] = useState(null), [speed, setSpeed] = useState(null);
+  const [innings, setInnings] = useState(newSolo()), [call, setCall] = useState(null), [report, setReport] = useState(null), [thrown, setThrown] = useState(null), [replay, setReplay] = useState(false), [intro, setIntro] = useState(null), [end, setEnd] = useState({earned: [], best: false}), [type, setType] = useState(null), [speed, setSpeed] = useState(null);
   const match = useRef(null), touch = useRef(null), kept = useRef(null), now = useRef({}), slow = useRef(0), [cut] = useState(() => new Animated.Value(0)), playing = screen === 'play', settings = save?.settings;
   useEffect(() => { kept.current = save; now.current = {screen, mode, paused, playing}; });
 
@@ -28,7 +29,7 @@ function Game() {
   useEffect(() => { Promise.all([AsyncStorage.getItem(KEY), AsyncStorage.getItem(OLD)]).then(([a, b]) => setSave(repair(a, b)), () => setSave(empty())); openSound(); return closeSound; }, []);
   useEffect(() => { if (settings) levels(settings, !playing); }, [settings, playing]);
   // The match reads its choices directly, so nothing has to be passed on every frame.
-  const apply = useCallback(m => { const v = kept.current; if (!m || !v) return; m.replays = v.settings.replays; m.view.high = v.settings.camera === 'high'; m.view.shaky = v.settings.shake; m.court.light(v.settings.light); m.wear(v.kit, v.bat); }, []);
+  const apply = useCallback(m => { const v = kept.current; if (!m || !v) return; m.replays = v.settings.replays; m.view.high = v.settings.camera === 'high'; m.view.shaky = v.settings.shake; m.court.at((TIMES[v.settings.light] || TIMES.afternoon)[1]); m.wear(v.kit, v.bat); }, []);
   useEffect(() => { apply(match.current); }, [save, apply]);
   useEffect(() => { if (match.current) match.current.idle = !['menu', 'play', 'over', 'loading'].includes(screen); }, [screen]);       // full pages cover the court, so it isn't drawn behind them
   const hold = useCallback(on => { setPaused(on); if (match.current) match.current.hold = on; }, []);

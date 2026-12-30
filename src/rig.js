@@ -1,5 +1,6 @@
 // A skinned body whose bones live in flat arrays. Phones run JavaScript slowly, so nothing here makes new objects per frame.
 import * as THREE from 'three';
+import {lit} from './scene.js';
 
 // Short-lived vectors and quaternions come from a ring. Keep a value past the current call only by copying it.
 const pool = Array.from({length: 4096}, () => [0, 0, 0, 0]); let next = 0;
@@ -43,15 +44,16 @@ const FPS = 30, X = [1, 0, 0], NX = [-1, 0, 0], DOWN = [0, -1, 0], AHEAD = [0, 0
 const SIDES = [['Left', 1], ['Right', -1]], FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'], BEND = [1.25, 1.45, .8];
 export class Rig {
   // parts: extra hard pieces such as pads, [{bone, geometry, color}], already placed on the resting body.
-  constructor(info, buffer, texture, {dress} = {}) {
+  constructor(info, buffer, texture, {dress, quality = {}, like} = {}) {       // like: another rig to share clothes and shape with, so a side in the field costs one body
+    this.quality = quality;
     const n = this.n = info.joints.length; this.id = {}; this.parent = info.joints.map(j => j.parent); info.joints.forEach((j, i) => { this.id[j.name] = i; });
     this.rq = new Float64Array(n * 4); this.rp = new Float64Array(n * 3); info.joints.forEach((j, i) => { this.rq.set(j.r, i * 4); this.rp.set(j.t, i * 3); });
     this.lq = this.rq.slice(); this.lp = this.rp.slice(); this.wq = this.rq.slice(); this.wp = this.rp.slice(); this.forward(); this.bq = this.wq.slice(); this.bp = this.wp.slice();       // b: the resting body in the world
     this.arm = [far(this.at('LeftArm'), this.at('LeftForeArm')), far(this.at('LeftForeArm'), this.at('LeftHand'))]; this.leg = [far(this.at('LeftUpLeg'), this.at('LeftLeg')), far(this.at('LeftLeg'), this.at('LeftFoot'))];
     this.hip = this.at('Hips')[1]; this.ankle = this.at('LeftFoot')[1];
-    this.clips = {}; for (const c of info.clips) this.clips[c.name] = this.resample(c.tracks, buffer);
+    this.clips = like ? like.clips : {}; if (!like) for (const c of info.clips) this.clips[c.name] = this.resample(c.tracks, buffer);
     this.old = {q: this.lq.slice(), p: V().slice()};
-    this.mesh = this.skin(info, buffer, texture, dress?.(this));
+    this.mesh = like ? this.body(info, like.mesh.geometry, like.material) : this.skin(info, buffer, texture, dress?.(this));
   }
   // Clips at an even rate, so playing one is a lookup.
   resample(tracks, buffer) {
@@ -64,25 +66,29 @@ export class Rig {
       else q.set(blend(r.values.subarray(i * 4, i * 4 + 4), r.values.subarray(j * 4, j * 4 + 4), u), (f * turns.length + k) * 4);
     }
     if (!move) for (let f = 0; f <= frames; f++) hips.set(this.rp.subarray(0, 3), f * 3);
-    return {length, frames, bones: turns.map(t => t.i), q, hips};
+    return {length, frames, bones: turns.map(t => t.i), q, hips, tall: this.hip};
   }
   skin(info, buffer, texture, parts = []) {
     const W = info.stride, bytes = new Uint8Array(buffer, 0, info.points * W), extra = parts.reduce((s, p) => s + p.geometry.attributes.position.count, 0), out = new Uint8Array((info.points + extra) * W); out.set(bytes);
     const view = new DataView(out.buffer), index = [...new Uint16Array(buffer, info.points * W, info.indices)]; let at = info.points;
-    for (const {bone, geometry, color} of parts) {
+    // The spare byte of each colour says how shiny the spot is: cloth hardly, skin a little, a helmet a lot.
+    for (let i = 0; i < info.points; i++) { const o = i * W, u = view.getFloat32(o + 12, true), v = view.getFloat32(o + 16, true), bare = out[o + 24] === 255 && out[o + 25] === 255 && out[o + 26] === 255 && !(u > .92 && v > .87); out[o + 27] = bare ? 62 : 8; }
+    for (const {bone, geometry, color, gloss = .3} of parts) {
       const p = geometry.attributes.position, m = geometry.attributes.normal, c = [color >> 16 & 255, color >> 8 & 255, color & 255];
       for (let i = 0; i < p.count; i++) {
         const o = (at + i) * W; view.setFloat32(o, p.getX(i), true); view.setFloat32(o + 4, p.getY(i), true); view.setFloat32(o + 8, p.getZ(i), true); view.setFloat32(o + 12, 1900 / 2048, true); view.setFloat32(o + 16, 900 / 1024, true);
-        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); out.set([...c, 255], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
+        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); out.set([...c, gloss * 255], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
       }
       for (let i = 0; i < (geometry.index ? geometry.index.count : p.count); i++) index.push(at + (geometry.index ? geometry.index.getX(i) : i)); at += p.count; geometry.dispose();
     }
     this.rows = out; this.view = view; this.stride = W; this.count = at;
     const g = new THREE.BufferGeometry(), floats = new THREE.InterleavedBuffer(new Float32Array(out.buffer), W / 4), small = new THREE.InterleavedBuffer(out, W), signed = new THREE.InterleavedBuffer(new Int8Array(out.buffer), W);
     const set = (name, data, n, offset, scaled) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(data, n, offset, scaled));
-    set('position', floats, 3, 0); set('uv', floats, 2, 3); set('normal', signed, 3, 20, true); set('color', small, 3, 24, true); set('skinIndex', small, 4, 28, false); set('skinWeight', small, 4, 32, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1)); this.colours = small;
-    const material = this.material = new THREE.MeshLambertMaterial({map: texture, vertexColors: true, alphaTest: .45, side: THREE.DoubleSide});
-    material.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb * vColor.rgb;'); };       // kit colours are stored the way screens show them
+    set('position', floats, 3, 0); set('uv', floats, 2, 3); set('normal', signed, 3, 20, true); set('color', small, 3, 24, true); set('gloss', small, 1, 27, true); set('skinIndex', small, 4, 28, false); set('skinWeight', small, 4, 32, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1)); this.colours = small;
+    const material = this.material = lit(new THREE.MeshLambertMaterial({map: texture, vertexColors: true, alphaTest: .45, side: THREE.DoubleSide}), {model: true, cloth: this.quality.cloth, soft: this.quality.soft});
+    return this.body(info, g, material);
+  }
+  body(info, g, material) {
     const mesh = new THREE.SkinnedMesh(g, material), skeleton = new THREE.Skeleton(info.joints.map(() => new THREE.Bone()), info.joints.map(() => new THREE.Matrix4())); skeleton.computeBoneTexture(); skeleton.update = () => {};
     mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.out = skeleton.boneMatrices; this.texture = skeleton.boneTexture; return mesh;
   }
@@ -108,12 +114,12 @@ export class Rig {
   hips(at, q) { this.lp[0] = at[0]; this.lp[1] = at[1]; this.lp[2] = at[2]; this.turn('Hips', q); }
   // Motion capture, set down at x, z and facing yaw.
   clip(name, time, k, x, z, yaw) {
-    const c = this.clips[name], t = (time % c.length + c.length) % c.length / c.length * c.frames, f = Math.floor(t), g = Math.min(f + 1, c.frames), u = t - f, m = c.bones.length, turn = about(0, 1, 0, yaw);
+    const c = this.clips[name], t = (time % c.length + c.length) % c.length / c.length * c.frames, f = Math.floor(t), g = Math.min(f + 1, c.frames), u = t - f, m = c.bones.length, turn = about(0, 1, 0, yaw), size = this.hip / c.tall;       // a clip may come from someone taller
     for (let b = 0; b < m; b++) {
       const i = c.bones[b], p = (f * m + b) * 4, r = (g * m + b) * 4, q = c.q; let v = blend(Q(q[p], q[p + 1], q[p + 2], q[p + 3]), Q(q[r], q[r + 1], q[r + 2], q[r + 3]), u); if (!i) v = mul(turn, v);
       this.put(this.lq, i, k >= 1 ? v : blend(this.get(this.lq, i), v, k));
     }
-    const h = spin(turn, V(lerp(c.hips[f * 3], c.hips[g * 3], u), lerp(c.hips[f * 3 + 1], c.hips[g * 3 + 1], u), lerp(c.hips[f * 3 + 2], c.hips[g * 3 + 2], u))); this.lp[0] = lerp(this.lp[0], h[0] + x, k); this.lp[1] = lerp(this.lp[1], h[1], k); this.lp[2] = lerp(this.lp[2], h[2] + z, k);
+    const h = spin(turn, V(lerp(c.hips[f * 3], c.hips[g * 3], u) * size, lerp(c.hips[f * 3 + 1], c.hips[g * 3 + 1], u) * size, lerp(c.hips[f * 3 + 2], c.hips[g * 3 + 2], u) * size)); this.lp[0] = lerp(this.lp[0], h[0] + x, k); this.lp[1] = lerp(this.lp[1], h[1], k); this.lp[2] = lerp(this.lp[2], h[2] + z, k);
   }
   // Remember this pose, and later flow out of it.
   keep() { this.old.q.set(this.lq); this.old.p[0] = this.lp[0]; this.old.p[1] = this.lp[1]; this.old.p[2] = this.lp[2]; }

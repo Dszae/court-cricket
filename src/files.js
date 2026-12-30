@@ -8,7 +8,7 @@ const list = {
 };
 // Android finds packed files by name alone, without the extension, so no picture may share a name with a .bin file.
 const pictures = {
-  plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'), floor: require('../assets/court/floor.jpg'), ground: require('../assets/court/ground.jpg'), sky: require('../assets/court/sky.jpg'),
+  plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'), floor: require('../assets/court/floor.jpg'), floorSky: require('../assets/court/floor-sky.jpg'), ground: require('../assets/court/ground.jpg'), groundSky: require('../assets/court/ground-sky.jpg'), cloud: require('../assets/court/cloud.jpg'), leaf: require('../assets/court/leaf.png'),
   batter: require('../assets/players/batter-skin.png'), bowler: require('../assets/players/bowler-skin.png'), umpire: require('../assets/players/umpire-skin.png'),
 };
 export const info = {court: require('../assets/court/court.json'), batter: require('../assets/players/batter.json'), bowler: require('../assets/players/bowler.json'), umpire: require('../assets/players/umpire.json')};
@@ -27,7 +27,7 @@ async function bytes(source) {
   return data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer;
 }
 
-const DETAIL = ['plaster', 'brick', 'concrete', 'grass', 'stone'];       // these only vary another colour, so they are plain numbers
+const DETAIL = ['plaster', 'brick', 'concrete', 'grass', 'stone', 'floorSky', 'groundSky', 'cloud'];       // slopes and shares, not colours, so they are plain numbers
 async function picture(source, name) {
   const asset = await local(source), t = new THREE.Texture();
   if (Platform.OS === 'web') {

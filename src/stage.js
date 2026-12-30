@@ -5,8 +5,8 @@ import {GLView} from 'expo-gl';
 import * as THREE from 'three';
 import {info, loadAll} from './files';
 import {Match} from './match';
+import {QUALITY} from './config';
 
-export const PIXELS = {low: 540, medium: 720, high: 1080};       // pixels across the short side
 function makeRenderer(gl) {
   const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
   // three expects a page canvas. This is the part of one it touches.
@@ -18,15 +18,15 @@ function makeRenderer(gl) {
 // Give it a new key to change quality. The picture is drawn small and stretched to the screen, which is where most of the speed comes from.
 export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
   const {width, height} = useWindowDimensions(), alive = useRef(true), calls = useRef({}); useEffect(() => { calls.current = {onReady, onPart, onError, onTell, onSpeed}; });
-  const k = Math.min(1, PIXELS[quality] / (Math.min(width, height) * PixelRatio.get()));
+  const k = Math.min(1, QUALITY[quality].pixels / (Math.min(width, height) * PixelRatio.get()));
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const open = useCallback(async gl => {
     try {
       const assets = await loadAll(p => calls.current.onPart?.(p)); if (!alive.current) return;
-      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d)); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
+      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d), QUALITY[quality]); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
       let w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, last = 0, frames = 0, time = 0, work = 0; m.view.size(w, h);
       const frame = now => {
-        if (!alive.current) { renderer.dispose(); return; }
+        if (!alive.current) { m.court.dispose(); renderer.dispose(); return; }
         requestAnimationFrame(frame); const dt = last ? (now - last) / 1000 : 1 / 60; last = now; if (m.hold || m.idle) return;
         if (Platform.OS !== 'web') gl.getError();       // waits for the last picture. expo-gl queues without limit, so a slow phone would fall seconds behind the finger
         if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) { w = gl.drawingBufferWidth; h = gl.drawingBufferHeight; renderer.setSize(w, h, false); m.view.size(w, h); }
@@ -35,6 +35,6 @@ export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
       };
       m.update(1 / 60); gl.endFrameEXP(); calls.current.onReady(m); requestAnimationFrame(frame);
     } catch (e) { console.error(e); calls.current.onError(String(e?.message || e)); }
-  }, []);
-  return <View style={{flex: 1, overflow: 'hidden'}} pointerEvents="none"><GLView style={{width: Math.round(width * k), height: Math.round(height * k), transformOrigin: 'top left', transform: [{scale: 1 / k}]}} msaaSamples={quality === 'low' ? 0 : 2} onContextCreate={open} /></View>;
+  }, [quality]);
+  return <View style={{flex: 1, overflow: 'hidden'}} pointerEvents="none"><GLView style={{width: Math.round(width * k), height: Math.round(height * k), transformOrigin: 'top left', transform: [{scale: 1 / k}]}} msaaSamples={QUALITY[quality].msaa} onContextCreate={open} /></View>;
 }

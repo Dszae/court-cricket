@@ -5,24 +5,25 @@ import {makeWorld, bowl, makeDelivery} from './physics.js';
 import {makeFielder} from './fielder.js';
 import {Court, Wickets, Ball, live} from './scene.js';
 import {Director} from './camera.js';
-import {newInnings, tally, judgeTiming, MODES} from './scoring.js';
+import {newSolo as newInnings, tally, judgeTiming, MODES} from './scoring.js';
 import {KITS, BATS} from './career.js';
-import {LEVELS, TIMING} from './config.js';
+import {LEVELS, TIMING, QUALITY} from './config.js';
 
 const REST = {6: 2.3, 4: 1.9}, SHIRT = {shirt: 0x09346b, side: 0x12386b, legs: 0x122a50, dark: 0x102548, trim: 0xf2c230};
 const shade = c => (c >> 16) * .88 << 16 | (c >> 8 & 255) * .88 << 8 | (c & 255) * .88;
 export class Match {
   // tell(kind, detail) reports sounds and results.
-  constructor(renderer, assets, info, tell, random = Math.random) {
+  constructor(renderer, assets, info, tell, quality = QUALITY.medium, random = Math.random) {
+    renderer.toneMapping = THREE.CustomToneMapping;
     this.renderer = renderer; this.tell = tell; this.random = random; this.now = 0; this.clock = -9; this.world = makeWorld(info.court); this.replays = true; this.practice = {type: null};
-    const scene = this.scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; this.court = new Court(scene, assets, info.court); this.view = new Director();
-    const man = (Kind, k) => { const m = new Kind(info[k], assets.data[k], assets.maps[k]); scene.add(live(m.rig.mesh)); return m; };
+    const scene = this.scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; this.court = new Court(scene, assets, info.court, quality); this.view = new Director();
+    const man = (Kind, k) => { const m = new Kind(info[k], assets.data[k], assets.maps[k], quality); scene.add(live(m.rig.mesh)); return m; };
     this.batter = man(Batter, 'batter'); scene.add(live(this.batter.bat)); this.bowler = man(Bowler, 'bowler'); this.umpire = man(Umpire, 'umpire'); this.wickets = new Wickets(scene); this.ball = new Ball(scene);
     renderer.autoClear = true; this.phase = 'menu'; this.innings = newInnings(); this.standBy();
   }
   wear(kit, bat) { const k = KITS[kit] || KITS.campus; this.batter.rig.paint({[SHIRT.shirt]: k.shirt, [0x12386b]: k.side, [SHIRT.legs]: k.legs, [SHIRT.dark]: shade(k.legs), [SHIRT.trim]: k.trim}); this.batter.bat.paint(BATS[bat] || BATS.classic); }
   standBy() { this.delivery = this.fielder = null; this.sign = null; this.done = 0; this.wickets.reset(); this.ball.clear(); this.slow = 1; }
-  start({mode = 'six', level = 'beginner', overs} = {}) { this.level = LEVELS[level]; this.rules = MODES[mode].rules; this.innings = newInnings(mode, level, {overs, random: this.random}); this.tell('innings', this.innings); this.next(1.3); }
+  start({mode = 'six', level = 'beginner', overs} = {}) { this.level = LEVELS[level]; this.rules = MODES[mode].rules; this.innings = newInnings(mode, level); this.tell('innings', this.innings); this.next(1.3); }
   stop() { this.standBy(); this.phase = 'menu'; this.view.cut = true; this.clock = -9; }
   next(wait) {
     this.standBy(); this.phase = 'ready'; this.view.cut = true; this.clock = -RUNUP - wait; this.thrown = bowl(this.random, {level: this.level, type: this.innings.mode === 'practice' ? this.practice.type : null, quick: this.innings.mode === 'six' ? Math.min(.14, this.innings.sixes * .015) : 0}); this.tell('ready');
@@ -71,6 +72,6 @@ export class Match {
     this.wickets.update(play); if (d) this.ball.place(d.held ? this.bowler.palms() : p, d.ball.spin, play, this.view.eye, !d.held); else this.ball.place(this.bowler.hand(), null, dt, this.view.eye, false);
     if (d?.hit && !d.held && d.ball.rolling) this.tell('roll', Math.hypot(d.ball.v[0], d.ball.v[2]));
     this.view.update(dt, this); for (const m of this.court.back) m.visible = this.view.eye.z < .9;
-    this.court.shadows(this.renderer, this.scene); this.renderer.setClearColor('#8aa3ab', 1); this.renderer.render(this.scene, this.view.camera);
+    this.court.shadows(this.renderer, this.scene, this.now); this.renderer.setClearColor('#8aa3ab', 1); this.renderer.render(this.scene, this.view.camera);
   }
 }
