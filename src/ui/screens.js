@@ -12,7 +12,7 @@ const levels = Object.entries(LEVELS).map(([k, l]) => [k, l.name]), hex = c => t
 export function Menu({save, go}) {
   const inset = useSafeAreaInsets(), best = save.career.highest, small = [['stats', 'Statistics'], ['awards', 'Achievements'], ['kit', 'Kit and bat'], ['settings', 'Settings']];
   return <View style={[StyleSheet.absoluteFill, s.menu, {paddingTop: inset.top + 22, paddingBottom: inset.bottom + 18}]} pointerEvents="box-none">
-    <Enter from={-14}><T size={68} weight={800} style={s.title} accessibilityRole="header">{'Court\nCricket'}</T><View style={s.painted} /><T size={18} weight={600} style={s.shade}>Basketball court, Thapathali Campus</T></Enter>
+    <Enter from={-14}><T size={68} weight={800} style={s.title} accessibilityRole="header">{'Court\nCricket'}</T><View style={s.painted} /><T size={18} weight={600} style={s.shade}>Basketball court, Thapathali Campus</T><T size={16} weight={600} style={s.shade} href="/about">Made by Dipesh Sapkota</T></Enter>
     <Enter style={s.sheet} delay={60}>
       {[['six', best ? `Highest score ${best}` : 'Six balls to hit a six'], ['match', 'Chase a target, with wickets in hand'], ['practice', 'Choose the delivery, no pressure']].map(([k, note], i) => <Press key={k} label={MODES[k].name} onPress={() => go(k)} style={[s.mode, !i && s.first]}><T size={28} weight={700} color={i ? C.chalk : C.ink}>{MODES[k].name}</T><T size={17} color={i ? C.dim : '#3a3110'}>{note}</T></Press>)}
       <View style={s.small}>{small.map(([k, name]) => <Press key={k} onPress={() => go(k)} style={s.link}><T size={18} weight={600}>{name}</T></Press>)}</View>

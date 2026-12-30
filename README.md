@@ -2,6 +2,8 @@
 
 A batting game for Android and iOS, played on the basketball court at Thapathali Campus. Your stumps stand by the hoop in front of the badminton court. The Library is on your left, H Block on your right.
 
+**[Play it in the browser](https://court-cricket.vercel.app)**, or [read the rules](https://court-cricket.vercel.app/about).
+
 ## How to play
 
 You bat. The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. Hitting the glass backboard of either hoop is also 6, even after a bounce. The bowler fields his own bowling. He runs, stops the ball, and catches it if you hit it in the air within his reach. One drop, one hand counts too: now and then he takes the ball one-handed after a single bounce, and that's out. Shorter hits are worth the runs you can finish before he throws it back. A ball that hits your body and not the bat is no run, and there's no LBW.
@@ -68,7 +70,8 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 
 ## Credits
 
-- Campus model: [thapathali-campus-passport](https://github.com/baduneev/thapathali-campus-passport), MIT, © 2026 Neev Badu and contributors. This game is unofficial and not endorsed by the campus.
+- Made by [Dipesh Sapkota](https://www.dipeshsapkota7.com.np/) ([Dszae](https://github.com/Dszae)).
+- Campus model: third-party, MIT licence. This game is unofficial and not endorsed by the campus.
 - Bodies: MakeHuman base mesh and clothes, CC0, posed with ara3d (MIT).
 - Running and standing movement: the data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 

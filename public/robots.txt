@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://court-cricket.vercel.app/sitemap.xml
