@@ -178,7 +178,7 @@ function meet(b, plan, s) {
 }
 
 // ---- One ball, from the bowler's hand until it is dead ----
-// rules.side: 'any' makes every ball over a side line out, 'air' only one that goes over without bouncing.
+// rules.side: 'any' makes every ball over a side line out, 'air' only one that goes over without bouncing. An edge over it is a dead ball, no run.
 // Call step() with real time. field, when given, is asked what the bowler does about a hit (see fielder.js).
 export function makeDelivery(world, thrown, {rules = {side: 'any', wides: false}, level = LEVELS.intermediate, field = null} = {}) {
   const ball = copyBall(thrown.ball), ideal = forecast(thrown.ball, -1.5);
@@ -206,7 +206,7 @@ export function makeDelivery(world, thrown, {rules = {side: 'any', wides: false}
     }
     const out = Math.hypot(x, z + 1.4); if (!d.landed) d.carry = out; d.far = Math.max(d.far, out);
     if (z < -COURT.front && Math.abs(x) <= COURT.side + .3) return finish('runs', d.landed || d.touched ? 4 : 6);
-    if (Math.abs(x) > COURT.side && (rules.side === 'any' || !d.landed && !d.touched)) return finish('out', 0, x > 0 ? 'Over the H Block side' : 'Over the Library side', 'side');
+    if (Math.abs(x) > COURT.side && (rules.side === 'any' || !d.landed && !d.touched)) return finish(d.hit.edged ? 'dot' : 'out', 0, x > 0 ? 'Over the H Block side' : 'Over the Library side', d.hit.edged ? 'edged' : 'side');
     const say = field?.judge(d); if (say) return finish(say.kind, say.runs, say.why, say.how);
     if (!field && (ball.rolling && Math.hypot(ball.v[0], ball.v[2]) < .3)) { const runs = clamp(Math.floor(d.far / 8), 0, 3); finish(runs ? 'runs' : 'dot', runs, runs ? '' : 'No run'); }
   }

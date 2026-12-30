@@ -6,6 +6,7 @@ const LOOK = 1 / 80;       // looking ahead can be coarser than the game itself
 const ground = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const reachAt = y => y < 1.95 ? .85 : y < 2.45 ? .45 : -1;       // arm's length, less for a jump, nothing above that
 const EDGE = {x0: -8.5, x1: 7.9, z0: -25, z1: 2.6};       // fences and buildings stop him
+const WAIT = 11;       // seconds after the hit when a ball nobody has picked up is dead
 
 export function makeFielder(world, skill, random = Math.random) {
   const f = {p: [.55, -16.4], v: 0, face: 0, mode: 'watch', goal: null, hands: null, gap: 9, start, rethink, step, judge, thrownAt: null};
@@ -57,10 +58,12 @@ export function makeFielder(world, skill, random = Math.random) {
   function judge(d) {
     if (d.caught) return {kind: 'out', runs: 0, why: f.oneHand ? 'One drop, one hand' : 'Caught by the bowler', how: 'caught'};
     const time = f.mode === 'got' ? f.gotAt : null;
-    if (time === null && d.time - base < 11) return null;
-    const p = f.p, home = Math.min(Math.hypot(p[0], p[1]), Math.hypot(p[0], p[1] + COURT.pitch)), back = (time ?? d.time) - base + (home > 2 ? RUN.release : 0) + home / RUN.throwing;
+    // A ball that has stopped beyond the fences, where he can't go, is dead and worth what waiting for it would give.
+    const [x, , z] = d.ball.p, lost = time === null && d.ball.rolling && Math.hypot(...d.ball.v) < .3 && ground([x, z], [clamp(x, EDGE.x0, EDGE.x1), clamp(z, EDGE.z0, EDGE.z1)]) > .75;
+    if (time === null && !lost && d.time - base < WAIT) return null;
+    const p = f.p, home = Math.min(Math.hypot(p[0], p[1]), Math.hypot(p[0], p[1] + COURT.pitch)), back = (lost ? WAIT : (time ?? d.time) - base) + (home > 2 ? RUN.release : 0) + home / RUN.throwing;
     const runs = d.far < 5 ? 0 : Math.min(d.ball.p[2] > 0 ? 1 : RUN.most, Math.floor(back / RUN.single));       // nobody runs for a ball dropped at their feet
-    return runs ? {kind: 'runs', runs, why: '', how: 'fielded'} : {kind: 'dot', runs: 0, why: 'Fielded, no run', how: d.plan.defend ? 'defended' : 'fielded'};
+    return runs ? {kind: 'runs', runs, why: '', how: 'fielded'} : {kind: 'dot', runs: 0, why: 'Fielded, no run', how: d.plan.defend ? 'defended' : d.hit.edged ? 'edged' : 'fielded'};
   }
   return f;
 }

@@ -12,8 +12,8 @@ You bat. The boundary is the painted rectangle of the basketball court, and only
 
 Three modes:
 
-- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended it. So is anything over the Library or H Block side line. A ball that goes behind you isn't out, but if it brings no run it's still a dot.
-- **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over a side line is out only if the ball hasn't bounced.
+- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended or edged it. So is anything over the Library or H Block side line, except an edge. An edge over the side is a dead ball with no run, and an edge is out only if the bowler catches it.
+- **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over a side line is out only if the ball hasn't bounced and you didn't edge it.
 - **Practice.** Pick the delivery and bat as long as you like.
 
 Beginner, Intermediate and Expert change the kinds of delivery, the bowler's accuracy, his fielding and how much help you get with timing, as well as the pace.
