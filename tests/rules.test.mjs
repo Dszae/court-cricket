@@ -1,37 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {makeWorld, newBall, SIDE, ROPE, bowl, makeDelivery, newInnings, tally, LEAD} from '../src/physics.js';
+import {makeWorld, newBall, bowl, makeDelivery, forecast, batAt, planShot, size, STEP} from '../src/physics.js';
+import {makeFielder} from '../src/fielder.js';
+import {BALL, COURT, DELIVERIES, LEVELS, SWING, TIMING} from '../src/config.js';
+import {MODES, judgeTiming, needed, newInnings, overs, tally} from '../src/scoring.js';
+import {ACHIEVEMENTS, SETTINGS, board, empty, record, repair} from '../src/career.js';
 
-const world = makeWorld(JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))));
-let seed = 5; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+// A court like the real one: far backboard, side walls, and the fence behind the batter.
+const board_ = {a: [-.88, -21.6], b: [.88, -21.6], bottom: 2.81, top: 3.91, bounce: .55, kind: 'board'}, wall = (x0, z0, x1, z1) => ({a: [x0, z0], b: [x1, z1], top: 8, bounce: .45, kind: 'wall'});
+const plain = makeWorld({walls: [board_, wall(-10, 5, -10, -30), wall(10, 5, 10, -30), wall(-10, 5.3, 10, 5.3)]}), deg = Math.PI / 180;
+let seed = 5; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647, many = (n, f) => Array.from({length: n}, f);
 // Bowls one ball. late is the timing error in seconds; null means no shot.
-function ball(late, shot = {}) {
-  const d = makeDelivery(world, bowl(world, random)), seen = [];
-  while (!d.result && d.time < 20) { if (late !== null && d.swungAt === null && d.time >= d.cast.t - LEAD + late) d.swing({loft: true, ...shot}); seen.push(...d.step(1 / 60)); }
-  assert.equal(seen.filter(e => e.kind === 'result').length, 1, 'every ball reports exactly one result');
-  return d.result;
+function ball(late, shot = {}, {level = 'intermediate', side = 'any', type, frame = 1 / 60, field = true, world = plain} = {}) {
+  const l = LEVELS[level], d = makeDelivery(world, bowl(random, {level: l, type}), {level: l, rules: {side, wides: true}, field: field ? makeFielder(world, l.field, random) : null}); let results = 0;
+  for (let i = 0; !d.result && i < 20 / frame; i++) { if (late !== null && d.swungAt === null && d.time >= d.ideal.t - SWING.lead + late) d.swing({loft: true, ...shot}, d.ideal.t - SWING.lead + late); results += d.step(frame).filter(e => e.kind === 'result').length; }
+  assert.equal(results, 1, 'every ball gives exactly one result'); return d;
 }
-const many = (n, f) => Array.from({length: n}, f);
 
-test('a well timed straight loft is six', () => assert.ok(many(40, () => ball(0)).every(r => r.runs === 6)));
-test('a ground shot reaches the rope but is never six', () => assert.ok(many(40, () => ball(0, {loft: false})).every(r => r.runs === 4)));
-test('over the Library or H Block side is out', () => {
-  for (const [aim, name] of [[-.5, /Library/], [.5, /H Block/]]) for (const r of many(20, () => ball(0, {aim}))) { assert.equal(r.runs, 0); assert.match(tally(newInnings(), r).over, name); }
+test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28, 'the far hoop may stop one or two'); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
+test('ground shots into the gap beat the bowler, and straight at him do not', () => { assert.ok(many(40, () => ball(0, {loft: false, aim: 10 * deg})).filter(d => d.result.runs === 4).length > 24); assert.ok(many(30, () => ball(0, {loft: false})).every(d => d.result.how === 'fielded')); });
+test('over either side is out in the Six Challenge', () => { for (const [aim, name] of [[-.5, /Library/], [.5, /H Block/]]) for (const d of many(15, () => ball(0, {aim}))) { assert.equal(d.result.kind, 'out'); assert.match(d.result.why, name); } });
+test('in a Run Chase a ball that bounces before the side line is not out', () => { const all = many(30, () => ball(0, {aim: 70 * deg, loft: false}, {side: 'air', type: 'good'})); assert.ok(all.filter(d => d.landed && d.result.how === 'side').length === 0); assert.ok(all.some(d => d.result.kind !== 'out')); });
+test('a ball that goes behind the batter is not out for going there', () => {
+  let behind = 0; for (let i = 0; i < 300; i++) { const d = ball((random() - .5) * .22, {aim: (random() - .5) * 2.8, loft: random() > .5}, {side: 'air'}); if (d.hit && d.ball.p[2] > .5) { behind++; assert.ok(d.result.kind !== 'out' || ['side', 'caught'].includes(d.result.how), d.result.why); } } assert.ok(behind > 5, `${behind} went behind`);
 });
-test('the boundary is the painted court, and its far backboard is solid', () => {
-  assert.ok(Math.abs(2 * SIDE - 80 * .16) < .01 && Math.abs(ROPE - (525 - 384) * .16) < .01);
-  const b = newBall([0, 3.4, -20], [0, 0, -20]); let hit = null; for (let i = 0; i < 60 && !hit; i++) hit = world.advance(b);
-  assert.equal(hit?.kind, 'wall'); assert.ok(b.v[2] > 0);
+test('the bowler catches some mistimed shots and drops some', () => { const all = many(150, () => ball(-.075, {loft: false})), caught = all.filter(d => d.result.how === 'caught').length; assert.ok(caught > 20 && caught < 140, `${caught} caught`); });
+test('a catch needs the ball in the air and in reach', () => { for (let i = 0; i < 150; i++) { const l = LEVELS.expert, f = makeFielder(plain, l.field, random), d = makeDelivery(plain, bowl(random, {level: l}), {level: l, field: f}); while (!d.result) { if (d.time >= d.ideal.t - .22 && d.swungAt === null) d.swing({loft: false}); d.step(STEP); } if (d.caught) { assert.ok(!d.landed && !d.touched); assert.ok(Math.hypot(d.ball.p[0] - f.p[0], d.ball.p[2] - f.p[1]) < .95 && d.ball.p[1] < 2.5); } } });
+test('the bowler never runs faster than his level allows', () => { const l = LEVELS.beginner, f = makeFielder(plain, l.field, random), d = makeDelivery(plain, bowl(random, {level: l}), {level: l, field: f, rules: {side: 'air'}}); while (!d.result) { if (d.time >= d.ideal.t - SWING.lead) d.swing({loft: false, aim: .5}); const was = [...f.p]; d.step(STEP); assert.ok(Math.hypot(f.p[0] - was[0], f.p[1] - was[1]) <= l.field.speed * STEP * 1.01); } });
+test('the frame rate does not change what happens', () => { for (let i = 0; i < 12; i++) { const s = seed, late = (i - 6) * .012, run = frame => { seed = s; const d = ball(late, {aim: i * .05}, {frame, side: 'air'}); return [d.result.kind, d.result.runs, d.hit?.speed || 0]; }, a = run(1 / 30); for (const f of [1 / 60, 1 / 144]) { const b = run(f); assert.deepEqual(b.slice(0, 2), a.slice(0, 2)); assert.ok(Math.abs(a[2] - b[2]) < .4, `${a[2]} ${b[2]}`); } } });
+test('each delivery pitches where it should, and they differ', () => {
+  const l = {...LEVELS.intermediate, scatter: 0}; for (const [k, d] of Object.entries(DELIVERIES)) for (let i = 0; i < 6; i++) {
+    const t = bowl(random, {level: l, type: k}), b = {...t.ball, p: [...t.ball.p], v: [...t.ball.v], spin: [...t.ball.spin]}; let first = null; while (b.p[2] < -.05) { plain.advance(b); if (b.bounces && first === null) first = -b.p[2]; }
+    if (d.length) assert.ok(first > d.length[0] - .35 && first < d.length[1] + .35, `${k} pitched at ${first}`); else assert.ok(first === null || first < 1.2, `${k} bounced`); assert.ok(Math.abs(b.p[0]) < .45, `${k} line ${b.p[0]}`);
+  }
+  const turn = k => { const b = bowl(random, {level: l, type: k}).ball; let was = 0; while (!b.bounces) { was = b.v[0]; plain.advance(b); } return b.v[0] - was; }; assert.ok(turn('legbreak') > .4 && turn('offbreak') < -.4, `${turn('legbreak')} ${turn('offbreak')}`);
+  const height = k => forecast(bowl(random, {level: l, type: k}).ball, 0).at[1]; assert.ok(height('bouncer') > .85 && height('short') > height('good') && height('good') > height('yorker') + .15, `${['bouncer', 'short', 'good', 'yorker'].map(height)}`);
 });
-test('leaving the ball is a dot, and a dot is out', () => assert.ok(many(20, () => ball(null)).every(r => !r.runs && tally(newInnings(), r).over)));
-test('a six gives six fresh balls, and six balls without one ends it', () => {
-  const four = {kind: 'runs', runs: 4, why: ''}, six = {kind: 'runs', runs: 6, why: ''}; let s = newInnings();
-  for (let i = 0; i < 5; i++) s = tally(s, four); assert.equal(s.left, 1); assert.ok(!s.over);
-  s = tally(s, six); assert.deepEqual([s.left, s.score, s.sixes], [6, 26, 1]); assert.ok(!s.over);
-  for (let i = 0; i < 6; i++) { assert.ok(!s.over); s = tally(s, four); } assert.match(s.over, /without a six/);
+test('physics: energy only falls, spin follows friction, nothing passes through the backboard', () => {
+  const b = newBall([0, 3, -5], [2, 0, -6]), energy = () => .5 * dot2(b.v) + 9.81 * b.p[1]; const dot2 = v => v[0] ** 2 + v[1] ** 2 + v[2] ** 2; let e = energy(); for (let i = 0; i < 2400; i++) { plain.advance(b); const now = energy(); assert.ok(now <= e + .03); e = now; assert.ok(b.p[1] > BALL.radius - .001); } assert.ok(b.rolling); assert.ok(Math.abs(b.spin[0] - b.v[2] / BALL.radius) < 1e-6);
+  for (const v of [8, 20, 45]) { const c = newBall([0, 3.4, -20], [0, 0, -v]); let hit = null; for (let i = 0; i < 200 && !hit; i++) hit = plain.advance(c); assert.equal(hit?.what, 'board', `at ${v} m/s`); assert.ok(c.v[2] > 0); }
 });
-test('no two packed files share a name on Android', () => {
-  const names = [...readFileSync(new URL('../src/files.js', import.meta.url), 'utf8').matchAll(/require\('\.\.\/(assets\/[^']+)\.(?!json)\w+'\)/g)].map(m => m[1]);
-  assert.ok(names.length > 8); assert.equal(new Set(names).size, names.length);
+test('the bat moves without jumps, and different swipes are different shots', () => {
+  const t = bowl(random, {type: 'good'}).ball, names = new Set(); for (const shot of [{}, {loft: false}, {aim: .4, loft: false}, {aim: 1, loft: false}, {aim: 1.45, loft: false}, {aim: -.35, loft: false}, {aim: -.6, loft: false}, {aim: -1.1, loft: false}, {defend: true}]) {
+    const p = planShot(t, shot); names.add(p.name); let last = null; for (let s = -SWING.lead; s <= SWING.follow; s += .002) { const b = batAt(p, s), tip = b.hands.map((v, i) => v + b.down[i] * .72); assert.ok(Math.abs(size(b.down) - 1) < .02 && Math.abs(size(b.face) - 1) < .02); if (last) assert.ok(Math.hypot(...tip.map((v, i) => v - last[i])) < .12, `${p.name} jumps at ${s}`); last = tip; }
+  } assert.ok(names.size >= 8, [...names].join());
+});
+test('levels change timing and accuracy, not only speed', () => { const good = level => many(60, () => ball(.05, {}, {level})).filter(d => d.result.runs === 6).length; assert.ok(good('beginner') > good('expert')); const spread = level => { const x = many(200, () => forecast(bowl(random, {level: LEVELS[level], type: 'good'}).ball, 0).at[0]), m = x.reduce((a, b) => a + b) / 200; return x.reduce((a, b) => a + (b - m) ** 2, 0); }; assert.ok(spread('beginner') > spread('expert') * 1.3); });
+test('timing words', () => { const hit = {middle: .9}; assert.equal(judgeTiming(0, hit, TIMING), 'PERFECT!'); assert.equal(judgeTiming(.03, hit, TIMING), 'GOOD TIMING'); assert.equal(judgeTiming(.06, hit, TIMING), 'EARLY'); assert.equal(judgeTiming(-.06, hit, TIMING), 'LATE'); assert.equal(judgeTiming(.2, hit, TIMING), 'MISTIMED'); assert.equal(judgeTiming(0, {...hit, edged: true}, TIMING), 'EDGED'); });
+
+const four = {kind: 'runs', runs: 4}, six = {kind: 'runs', runs: 6}, one = {kind: 'runs', runs: 1}, dot = {kind: 'dot', runs: 0, why: 'Missed'}, out = {kind: 'out', runs: 0, why: 'Bowled'}, wide = {kind: 'wide', runs: 1};
+test('Six Challenge: a dot is out, a six gives six fresh balls, six balls without one ends it', () => {
+  assert.match(tally(newInnings(), dot).over.why, /dot ball/); let s = newInnings(); for (let i = 0; i < 5; i++) s = tally(s, four); assert.equal(s.left, 1); assert.ok(!s.over); s = tally(s, six); assert.deepEqual([s.left, s.score, s.sixes], [6, 26, 1]); for (let i = 0; i < 6; i++) { assert.ok(!s.over); s = tally(s, one); } assert.match(s.over.why, /without a six/);
+});
+test('Run Chase: overs, strike, wides, wickets and how it ends', () => {
+  const start = () => ({...newInnings('match', 'beginner', {overs: 2, random}), target: 20}); let s = tally(start(), one); assert.equal(s.striker, 1); s = tally(s, wide); assert.deepEqual([s.balls, s.score, s.extras, s.striker], [1, 2, 1, 1]); s = tally(s, dot); assert.ok(!s.over);
+  for (let i = 0; i < 4; i++) s = tally(s, dot); assert.equal(overs(s.balls), '1.0'); assert.equal(s.striker, 0); assert.deepEqual(needed(s), {runs: 18, balls: 6}); let w = start(); for (let i = 0; i < 3; i++) w = tally(w, out); assert.equal(w.wickets, 3); assert.equal(w.over.won, false); assert.equal(w.batters.length, 4);
+  let v = start(); for (let i = 0; i < 4; i++) v = tally(v, six); assert.equal(v.over.won, true); let t = {...start(), target: 13}; for (let i = 0; i < 12; i++) t = tally(t, one); assert.equal(t.over.won, null); assert.equal(t.batters.reduce((a, b) => a + b.runs, 0) + t.extras, t.score);
+});
+test('Practice never ends', () => { let s = newInnings('practice'); for (let i = 0; i < 40; i++) s = tally(s, i % 2 ? out : dot); assert.ok(!s.over); assert.equal(s.balls, 40); });
+test('saves: broken, old and odd data come back valid', () => {
+  for (const bad of [null, '', '{', '[]', '5', '{"career":{"runs":-4,"sixes":"x"},"history":[null,{"score":"a"}],"earned":["nope"],"kit":"night","settings":{"level":"god","music":9,"extra":1,"shake":"yes"}}']) { const s = repair(bad, '31'); assert.equal(s.career.runs, 0); assert.equal(s.kit, 'campus'); assert.equal(s.settings.level, SETTINGS.level); assert.equal(s.settings.shake, true); assert.ok(s.settings.music <= 1 && !('extra' in s.settings)); }
+  assert.equal(repair(null, '31').career.highest, 31); let s = empty(), i = newInnings(); for (const r of [six, six, six, dot]) i = tally(i, r); const r = record(s, i, 5); assert.deepEqual(r.earned.map(a => a.id), ['first-six', 'three-sixes']); assert.deepEqual(repair(JSON.stringify(r.save)), r.save); assert.equal(record(s, tally(newInnings('practice'), six)).save, s); assert.equal(board(r.save.history, 'sixes')[0].value, 3); assert.equal(new Set(ACHIEVEMENTS.map(a => a.id)).size, ACHIEVEMENTS.length);
+});
+test('the packed court is complete, and no two packed files share a name on Android', () => {
+  const at = f => new URL('../' + f, import.meta.url), c = JSON.parse(readFileSync(at('assets/court/court.json'))), bin = readFileSync(at('assets/court/court.bin')); assert.equal(bin.length, c.points * c.stride + c.indices * 4); assert.ok(c.indices / 3 < 80000, 'light enough for a phone'); const world = makeWorld(c); const real = many(30, () => ball(0, {}, {world})).map(d => d.result.runs + (d.result.how || '')); assert.ok(real.filter(r => r === '6').length > 27, real.join()); assert.ok(Math.abs(2 * COURT.side - 80 * .16) < .01 && Math.abs(COURT.front - (525 - 384) * .16) < .01); assert.equal(Object.keys(MODES).length, 3);
+  const names = [...(readFileSync(at('src/files.js'), 'utf8') + readFileSync(at('src/sound.js'), 'utf8')).matchAll(/require\('\.\.\/(assets\/[^']+)\.(?!json)\w+'\)/g)].map(m => m[1]); assert.ok(names.length > 20); assert.equal(new Set(names).size, names.length);
 });

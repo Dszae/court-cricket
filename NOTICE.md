@@ -33,3 +33,7 @@ Bodies and clothes come from MakeHuman, released under CC0. They were put togeth
 The movement data was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
 The data is free to use, including in products that are sold, but the movement data itself may not be resold.
+
+## Barlow Condensed (font)
+
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1.

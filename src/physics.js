@@ -1,34 +1,37 @@
-// Ball, bat and ground. Metres, seconds, kilograms. The batter's stumps stand at the origin, the bowler is at -z,
-// +x is the off side of a right-handed batter. No screen code here, so Node can test it.
+// Ball, bat and ground. The batter's stumps stand at the origin, the bowler is at -z, +x is the off side of a right-hander.
+// Everything runs in fixed steps, so it plays the same at any frame rate. No screen code here, so Node can test it.
+import {COURT, BALL, STUMPS, BLADE, AIR, SURFACES, SWING, DELIVERIES, LEVELS} from './config.js';
 
-export const PITCH = 20.12, CREASE = 1.22, ROPE = 22.56, SIDE = 6.4;      // ROPE and SIDE are the painted lines of the basketball court
-export const BALL = {mass: .16, radius: .036};
-export const STUMPS = {height: .711, half: .114};
-export const BLADE = {top: .16, length: .56, half: .054, thick: .024, sweet: .53};       // measured from the hands along the bat
-const GRAVITY = 9.81, AIR = 1.2, DRAG = .42, STEP = 1 / 240, FINE = 10;
+export const STEP = 1 / 240, FINE = 10;       // the bat moves 6 cm in a step, so near it each step is cut in ten
+export const RELEASE = [.38, 2.12, -(COURT.pitch - COURT.crease - .35)];
 const area = Math.PI * BALL.radius ** 2;
 
-const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const size = a => Math.hypot(...a);
-const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+export const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+export const size = a => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+export const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const unit = a => scale(a, 1 / (size(a) || 1));
+const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 export const newBall = (p, v, spin = [0, 0, 0], swing = 0) => ({p: [...p], v: [...v], spin: [...spin], swing, bounces: 0, rolling: false});
+export const copyBall = b => ({...b, p: [...b.p], v: [...b.v], spin: [...b.spin]});
 
-// Gravity, drag, the sideways force of a tilted seam, and the Magnus force of spin.
+// Gravity, drag, the sideways force of a tilted seam (until it bounces), and the Magnus force of spin.
 function fly(b, dt) {
-  const speed = size(b.v) || 1e-6, k = .5 * AIR * area / BALL.mass;
-  let a = scale(b.v, -k * DRAG * speed);
-  a[1] -= GRAVITY;
-  const lift = clamp(BALL.radius * size(b.spin) / speed, 0, .35);
-  if (lift > 0) a = add(a, cross(b.spin, b.v), k * lift * speed / (size(b.spin) || 1));
+  const speed = size(b.v) || 1e-6, k = .5 * AIR.density * area / BALL.mass;
+  let a = scale(b.v, -k * BALL.drag * speed);
+  a[1] -= AIR.gravity;
+  const turning = size(b.spin), lift = clamp(BALL.radius * turning / speed, 0, .35);
+  if (lift > .002) a = add(a, cross(b.spin, b.v), k * lift * speed / turning);
   if (b.swing && !b.bounces) a[0] += b.swing * k * .3 * speed * speed;
   b.v = add(b.v, a, dt); b.p = add(b.p, b.v, dt);
 }
 
-// An impact with something much heavier. Friction works on the slip at the surface, so it also changes the spin.
+// An impact with something much heavier. e is how much speed comes back. Friction works on the slip where they touch,
+// so it slows the ball and changes its spin together. For a solid ball the pull needed to stop the slip is slip / (3.5 / m).
 function impact(b, n, e, grip, moving = [0, 0, 0], other = Infinity) {
   const arm = scale(n, -BALL.radius), rel = add(add(b.v, moving, -1), cross(b.spin, arm)), into = dot(rel, n);
   if (into >= 0) return 0;
@@ -36,174 +39,194 @@ function impact(b, n, e, grip, moving = [0, 0, 0], other = Infinity) {
   const slip = add(rel, n, -into), fast = size(slip);
   b.v = add(b.v, n, push / BALL.mass);
   if (fast > 1e-6) {
-    const pull = Math.min(grip * push, fast / (inverse + 2.5 / BALL.mass)), dir = scale(slip, -1 / fast);      // a solid ball: 1/m + r²/I = 3.5/m
+    const pull = Math.min(grip * push, fast / (inverse + 2.5 / BALL.mass)), dir = scale(slip, -1 / fast);
     b.v = add(b.v, dir, pull / BALL.mass);
     b.spin = add(b.spin, cross(arm, dir), pull / (.4 * BALL.mass * BALL.radius ** 2));
   }
   return -into;
 }
 
+const onMat = p => Math.abs(p[0]) < 1.36 && p[2] < 1.25 && p[2] > -COURT.pitch - 1.25;
 export function makeWorld({walls = [], steps = []} = {}) {
   const solid = walls.map(w => { const d = [w.b[0] - w.a[0], w.b[1] - w.a[1]], l = Math.hypot(...d); return {...w, l, u: [d[0] / l, d[1] / l]}; });
-  const floor = z => steps.reduce((y, s) => z < s.z ? s.y : y, 0);
+  const floor = z => { let y = 0; for (const s of steps) if (z < s.z) y = s.y; return y; };
   // One fixed step. Returns what the ball touched.
   function advance(b, dt = STEP) {
     const from = b.p; let event = null;
     if (b.rolling) {
-      const speed = Math.hypot(b.v[0], b.v[2]), slow = Math.max(0, speed - 2 * dt);          // rough concrete
-      b.v = speed ? [b.v[0] * slow / speed, 0, b.v[2] * slow / speed] : [0, 0, 0];
-      b.p = add(b.p, b.v, dt); b.p[1] = floor(b.p[2]) + BALL.radius;
+      const speed = Math.hypot(b.v[0], b.v[2]), slow = Math.max(0, speed - SURFACES.rolling * dt), k = speed ? slow / speed : 0;
+      b.v = [b.v[0] * k, 0, b.v[2] * k]; b.p = add(b.p, b.v, dt); b.p[1] = floor(b.p[2]) + BALL.radius;
+      b.spin = [b.v[2] / BALL.radius, 0, -b.v[0] / BALL.radius];       // it turns exactly as fast as it travels
     } else {
       fly(b, dt);
       const ground = floor(b.p[2]) + BALL.radius;
       if (b.p[1] < ground && b.v[1] < 0) {
-        const down = -b.v[1];
+        const down = -b.v[1], s = onMat(b.p) ? SURFACES.mat : SURFACES.concrete;
         b.p[1] = ground; b.bounces++;
-        impact(b, [0, 1, 0], clamp(.68 - .012 * down, .4, .68), .28);
+        impact(b, [0, 1, 0], clamp(s.bounce - s.fade * down, .38, .72), s.grip);
         event = {kind: 'ground', force: down};
         if (b.v[1] < .35) { b.rolling = true; b.v[1] = 0; }
       }
     }
+    if (Math.abs(b.p[0]) < 3.5 && b.p[2] < 1 && b.p[2] > -20.8) return event;       // nothing solid stands on the pitch
     for (const w of solid) {
       if (b.p[1] > w.top || b.p[1] < (w.bottom ?? -1)) continue;
-      const side = p => (p[0] - w.a[0]) * -w.u[1] + (p[2] - w.a[1]) * w.u[0], s0 = side(from), s1 = side(b.p);
-      const along = (b.p[0] - w.a[0]) * w.u[0] + (b.p[2] - w.a[1]) * w.u[1], s = Math.sign(s0) || 1;
-      if (along < 0 || along > w.l || s1 * s > BALL.radius || s0 * s < 0) continue;
+      const s0 = (from[0] - w.a[0]) * -w.u[1] + (from[2] - w.a[1]) * w.u[0], s1 = (b.p[0] - w.a[0]) * -w.u[1] + (b.p[2] - w.a[1]) * w.u[0];
+      const s = Math.sign(s0) || 1; if (s1 * s > BALL.radius || s0 * s < 0) continue;
+      const along = (b.p[0] - w.a[0]) * w.u[0] + (b.p[2] - w.a[1]) * w.u[1]; if (along < 0 || along > w.l) continue;
+      if (s0 * s > BALL.radius + .5) continue;       // it was never beside this wall
       const n = [-w.u[1] * s, 0, w.u[0] * s]; b.p = add(b.p, n, BALL.radius - s1 * s);
-      const force = impact(b, n, w.bounce, .3); if (force > .5) event = {kind: 'wall', force};
+      const force = impact(b, n, w.bounce, .3); if (force > .5) event = {kind: 'wall', what: w.kind, force};
     }
     return event;
   }
   return {advance, floor};
 }
+const open = makeWorld();       // the pitch alone, for working things out quickly
 
-const hermite = (t, a, b, va, vb, T) => { const u = clamp(t / T, 0, 1), u2 = u * u, u3 = u2 * u; return a * (2 * u3 - 3 * u2 + 1) + va * T * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + vb * T * (u3 - u2); };
-export const LEAD = .16, FOLLOW = .32;
+// ---- Bowling ----
+const between = ([a, b], random) => a + (b - a) * random();
+function choose(weights, random) { const all = Object.entries(weights); let r = random() * all.reduce((s, [, w]) => s + w, 0); for (const [k, w] of all) if ((r -= w) <= 0) return k; return all[0][0]; }
 
-// The bat through one shot. `plan` is where the batter means to meet the ball. s is time from that moment.
-export function batAt(plan, s) {
-  const loft = plan.loft, turn = 11.5 * plan.power, drive = 7.2 * plan.power;
-  const tilt = s < 0 ? hermite(s + LEAD, -1.75, loft, 0, turn, LEAD) : hermite(s, loft, 2.7, turn, 0, FOLLOW);       // toe ahead of the hands is positive
-  const yaw = plan.aim - 2.6 * clamp(s, -.12, .12);                                                      // the wrists roll over, so early contact pulls to leg
-  const y = plan.at[1] + Math.cos(loft) * BLADE.sweet, ahead = -plan.at[2] - Math.sin(loft) * BLADE.sweet;
-  const fwd = s < 0 ? hermite(s + LEAD, .55, ahead, 0, drive, LEAD) : hermite(s, ahead, ahead + .25, drive, 0, FOLLOW);
-  const up = s < 0 ? hermite(s + LEAD, 1.12, y, 0, .6, LEAD) : hermite(s, y, 1.5, .6, 0, FOLLOW);
-  const f = [Math.sin(yaw), 0, -Math.cos(yaw)], side = [Math.cos(yaw), 0, Math.sin(yaw)];
-  const down = [f[0] * Math.sin(tilt), -Math.cos(tilt), f[2] * Math.sin(tilt)], face = [f[0] * Math.cos(tilt), Math.sin(tilt), f[2] * Math.cos(tilt)];
-  // The hands travel along the aim line through the meeting point.
-  const slide = fwd + plan.at[2], hands = [plan.at[0] + Math.sin(plan.aim) * slide, up, plan.at[2] - Math.cos(plan.aim) * slide];
-  return {hands, down, face, side, tilt, yaw};
-}
-
-// Ball against the blade, treated as a thin box. The hit weakens away from the sweet spot, and edges deflect.
-function meet(b, plan, s, dt) {
-  const bat = batAt(plan, s), rel = add(b.p, bat.hands, -1);
-  const along = dot(rel, bat.down), across = dot(rel, bat.side), out = dot(rel, bat.face);
-  const c = [clamp(along, BLADE.top, BLADE.top + BLADE.length), clamp(across, -BLADE.half, BLADE.half), clamp(out, -BLADE.thick, BLADE.thick)];
-  const near = add(add(add(bat.hands, bat.down, c[0]), bat.side, c[1]), bat.face, c[2]), gap = add(b.p, near, -1), far = size(gap);
-  if (far > BALL.radius) return null;
-  const n = far > 1e-6 ? scale(gap, 1 / far) : bat.face;
-  const then = batAt(plan, s - 1e-4), was = add(add(add(then.hands, then.down, c[0]), then.side, c[1]), then.face, c[2]), moving = scale(add(near, was, -1), 1e4);
-  const off = Math.abs(c[0] - BLADE.sweet), edge = Math.abs(across) / BLADE.half, middle = clamp(1 - (off / .3) ** 2, 0, 1) * clamp(1.25 - .55 * edge * edge, .2, 1);
-  const force = impact(b, n, .12 + .42 * middle, .25, moving, 1.15 / (1 + (off / .22) ** 2 + .5 * edge * edge));
-  if (!force) return null;
-  b.p = add(near, n, BALL.radius + 1e-4); b.bounces = 0; b.rolling = false; b.swing = 0;
-  return {kind: 'bat', force, middle, late: s, clean: Math.abs(across) < BLADE.half && Math.abs(out) >= BLADE.thick - 1e-6 || dot(n, bat.face) > .9};
-}
-
-const DELIVERIES = [
-  {name: 'Good length', pace: [23, 26], length: [5.4, 7], line: [-.05, .22]},
-  {name: 'Full', pace: [23, 26.5], length: [2.8, 4.2], line: [-.08, .2]},
-  {name: 'Outswinger', pace: [22.5, 25], length: [4, 6], line: [.02, .22], swing: .55},
-  {name: 'Inswinger', pace: [22.5, 25], length: [4, 6], line: [-.1, .14], swing: -.55},
-  {name: 'Off cutter', pace: [19, 21.5], length: [5, 6.6], line: [.05, .3], spin: -70},
-  {name: 'Slower ball', pace: [16.5, 18.5], length: [4.2, 6], line: [-.05, .2]},
-  {name: 'Short of a length', pace: [23, 25.5], length: [7.4, 8.8], line: [-.02, .2]},
-];
-export const RELEASE = [.38, 2.12, -(PITCH - CREASE - .35)];
-
-// Aim a delivery: solve the release direction so that the ball really pitches on the chosen spot.
-export function bowl(world, random = Math.random, quick = 0) {
-  const pick = ([a, b]) => a + (b - a) * random(), d = DELIVERIES[Math.floor(random() * DELIVERIES.length)];
-  const pace = pick(d.pace) * (1 + quick), z = -pick(d.length), swing = d.swing || 0, spin = [-pace / BALL.radius * .12, 0, d.spin || 0], line = pick(d.line);
-  let up = -.02, turn = 0, b;
-  for (let i = 0; i < 14; i++) {
-    b = newBall(RELEASE, [pace * Math.sin(turn) * Math.cos(up), pace * Math.sin(up), pace * Math.cos(turn) * Math.cos(up)], spin, swing);
-    const start = newBall(b.p, b.v, spin, swing);
-    while (!b.bounces && b.p[2] < 6) world.advance(b);
-    if (i === 13) return {name: d.name, pace, ball: start, bounce: b.p};
-    // The line is chosen at the stumps, so follow the ball there.
-    const pitched = b.p[2]; while (b.p[2] < 0 && !b.rolling) world.advance(b);
-    up += (z - pitched) * .012; turn += (line - b.p[0]) / PITCH * .8;
+// Works out the release that really pitches on the chosen spot and ends on the chosen line.
+export function bowl(random = Math.random, {level = LEVELS.intermediate, quick = 0, type} = {}) {
+  const key = type || choose(level.mix, random), d = DELIVERIES[key], miss = (random() + random() - 1) * level.scatter;
+  const pace = between(d.pace, random) * level.pace * (1 + quick), swing = d.swing || 0, line = between(d.line, random) + miss * .16;
+  const length = d.length ? Math.max(.5, between(d.length, random) + (random() + random() - 1) * level.scatter * .5) : 0, height = d.height ? between(d.height, random) : 0;
+  const spin = [-pace / BALL.radius * .12, 0, d.spin || 0]; let up = d.length ? -.05 : .07, turn = -.01, start, b;
+  for (let i = 0; i < 16; i++) {
+    b = newBall(RELEASE, [pace * Math.sin(turn) * Math.cos(up), pace * Math.sin(up), pace * Math.cos(turn) * Math.cos(up)], spin, swing); start = copyBall(b);
+    if (d.length) { while (!b.bounces && b.p[2] < 3) open.advance(b); up += (-length - b.p[2]) * .011; }
+    else { while (b.p[2] < -1.4) open.advance(b); up += (height - b.p[1]) * .045; }
+    while (b.p[2] < 0 && !b.rolling) open.advance(b);
+    turn += (line - b.p[0]) / COURT.pitch * .8;
   }
+  return {key, name: d.name, pace, ball: start, spin: d.spin || 0, swing};
 }
 
-const copy = b => ({...b, p: [...b.p], v: [...b.v], spin: [...b.spin]});
-// Where and when the ball will reach the batter if left alone.
-export function forecast(world, ball, z = -1.5) {
-  const b = copy(ball); let t = 0;
-  while (b.p[2] < z && t < 4) { world.advance(b); t += STEP; }
+// Where and when an untouched ball reaches a line in front of the stumps.
+export function forecast(ball, z) {
+  const b = copyBall(ball); let t = 0;
+  while (b.p[2] < z && t < 4) { open.advance(b); t += STEP; }
   const back = b.v[2] > 0 ? (b.p[2] - z) / b.v[2] : 0;
   return {t: t - back, at: add(b.p, b.v, -back)};
 }
 
-// Swipe up lofts it, swipe down keeps it on the ground. aim is the swipe's own direction, 0 is dead straight.
-export function planShot(cast, {aim = 0, loft = true, power = 1}) {
-  const y = clamp(cast.at[1], .16, 1.15);
-  return {at: [cast.at[0], y, cast.at[2]], aim: clamp(aim, -.6, .6), loft: loft ? .33 : -.06, power: clamp(power, .8, 1) * (loft ? 1 : .6)};
+// How far a hit would travel before it lands, with nothing in the way.
+export function carry(ball) { const b = copyBall(ball); for (let i = 0; i < 480 && (b.p[1] > BALL.radius || b.v[1] > 0); i++) fly(b, 1 / 80); return Math.hypot(b.p[0] - ball.p[0], b.p[2] - ball.p[2]); }
+
+// ---- Batting ----
+const deg = Math.PI / 180;
+// A swipe gives a direction (0 straight, + off side), in the air or along the ground, and how hard. The ball decides the rest.
+export function planShot(ball, {aim = 0, loft = true, power = 1, defend = false}, level = LEVELS.intermediate) {
+  let turn = clamp(aim, -85 * deg, 85 * deg); const a = Math.abs(turn), height = forecast(ball, -1.4).at[1];
+  const flat = !defend && a > 48 * deg;       // a bat swung across the line, for square shots
+  let z = -1.5, name;
+  if (defend) { name = 'Defensive shot'; turn = 0; z = -1.25; }
+  else if (flat && turn > 0) { z = -1.05; name = a > 72 * deg ? 'Late cut' : height > .55 ? 'Cut shot' : 'Square drive'; }
+  else if (flat) { z = -1.6; name = height > .98 ? 'Hook shot' : height > .5 ? 'Pull shot' : 'Sweep'; }
+  else if (turn > 14 * deg) name = 'Cover drive'; else if (turn < -26 * deg) name = 'Flick'; else if (turn < -14 * deg) name = 'On drive'; else name = 'Straight drive';
+  if (loft && !defend) name = `Lofted ${name.toLowerCase()}`;
+  const cast = forecast(ball, z), at = [cast.at[0], clamp(cast.at[1], .14, flat ? 1.55 : 1.05), z], rising = Math.max(0, (cast.at[1] - forecast(ball, z - .25).at[1]) / .25);
+  const lift = defend ? -.22 - rising * .4 : loft ? .33 : -.07 - rising * .55;       // he rolls his wrists over a ball that is still climbing
+  // The ball leaves wider than the face points, because it also bounces off it. So the face turns less than the shot does.
+  const face = turn * .62, f = [Math.sin(face), 0, -Math.cos(face)];
+  // The bat turns in the plane of two directions: where it hangs at contact, and where its face pushes.
+  const drop = flat ? .16 : 0, hang = flat ? unit([Math.cos(face), -drop, Math.sin(face)]) : unit([.09, -1, 0]);
+  const push = flat ? unit(add([f[0] * Math.cos(lift), Math.sin(lift) + .001, f[2] * Math.cos(lift)], hang, -dot([f[0] * Math.cos(lift), Math.sin(lift), f[2] * Math.cos(lift)], hang))) : unit(add(f, hang, -dot(f, hang)));
+  const strength = defend ? 0 : clamp(power, .72, 1) * (loft ? 1 : .62);
+  return {name, defend, flat, loft: loft && !defend, aim: turn, at, t: cast.t, hang, push, tilt: flat ? 0 : lift, power: strength, spin: defend ? 1.2 : 11.5 * strength, drive: defend ? .5 : (flat ? 5.6 : 7.2) * strength, level};
 }
 
-// One delivery, from the bowler's hand until the ball is dead. Call step() with real time; everything inside runs at a fixed rate.
-export function makeDelivery(world, thrown) {
-  const ball = copy(thrown.ball), cast = forecast(world, thrown.ball);
-  const d = {ball, cast, time: 0, plan: null, swungAt: null, hit: null, result: null, far: 0, distance: 0, step, swing};
-  let spare = 0, after = 0;
-  function swing(shot) {
-    if (d.swungAt !== null || d.result) return false;
-    d.swungAt = d.time + spare; d.plan = planShot(cast, shot); d.early = cast.t - LEAD - d.swungAt;      // positive: swung too soon
+const hermite = (t, a, b, va, vb, T) => { const u = clamp(t / T, 0, 1), u2 = u * u, u3 = u2 * u; return a * (2 * u3 - 3 * u2 + 1) + va * T * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + vb * T * (u3 - u2); };
+const hermites = (t, a, b, va, vb, T) => [0, 1, 2].map(i => hermite(t, a[i], b[i], va[i], vb[i], T));
+// Backlift: hands by the back hip, bat up behind with its face half open.
+export const LIFT = {hands: [-.2, 1.08, -.72], down: unit([.16, .86, .5]), face: unit([.35, .42, -.82])};
+const FINISH = {straight: {hands: [-.30, 1.52, -1.28], tilt: 2.75}, flat: {hands: [-.62, 1.36, -1.2], tilt: 2.1}};
+
+// The bat through one shot. s is time from the planned contact. The same pose is drawn and used to hit the ball.
+export function batAt(plan, s) {
+  const lead = plan.lead ?? SWING.lead, follow = SWING.follow, turn = plan.spin, contact = add(plan.at, add(scale(plan.hang, Math.cos(plan.tilt)), plan.push, Math.sin(plan.tilt)), -BLADE.sweet);
+  const end = plan.defend ? {hands: add(contact, [0, .02, -.05]), tilt: plan.tilt + .05} : plan.flat ? {...FINISH.flat, hands: plan.aim > 0 ? [.1, 1.42, -1.5] : FINISH.flat.hands} : FINISH.straight;
+  const tilt = s < 0 ? hermite(s + lead, plan.defend ? -1.2 : -1.9, plan.tilt, 0, turn, lead) : hermite(s, plan.tilt, end.tilt, turn, 0, follow);
+  const pushing = scale(plan.push, plan.drive), hands = s < 0 ? hermites(s + lead, LIFT.hands, contact, [0, 0, 0], pushing, lead) : hermites(s, contact, end.hands, pushing, [0, 0, 0], follow);
+  let down = add(scale(plan.hang, Math.cos(tilt)), plan.push, Math.sin(tilt)), face = add(scale(plan.push, Math.cos(tilt)), plan.hang, -Math.sin(tilt));
+  const join = smooth((s + lead) / (lead * .55));       // out of the backlift
+  if (join < 1) { down = unit(mix(LIFT.down, down, join)); face = mix(LIFT.face, face, join); face = unit(add(face, down, -dot(face, down))); }
+  return {hands, down, face, side: cross(face, down)};
+}
+
+// Ball against the blade, treated as a thin box. The hit weakens away from the sweet spot, and edges deflect.
+function meet(b, plan, s) {
+  const bat = batAt(plan, s), rel = add(b.p, bat.hands, -1);
+  if (dot(rel, rel) > .7) return null;
+  const along = dot(rel, bat.down), across = dot(rel, bat.side), out = dot(rel, bat.face);
+  const c = [clamp(along, BLADE.top, BLADE.top + BLADE.length), clamp(across, -BLADE.half, BLADE.half), clamp(out, -BLADE.thick, BLADE.thick)];
+  const near = add(add(add(bat.hands, bat.down, c[0]), bat.side, c[1]), bat.face, c[2]), gap = add(b.p, near, -1), far = size(gap);
+  if (far > BALL.radius) return null;
+  const n = far > 1e-6 ? scale(gap, 1 / far) : bat.face, then = batAt(plan, s - 1e-4);
+  const was = add(add(add(then.hands, then.down, c[0]), then.side, c[1]), then.face, c[2]), moving = scale(add(near, was, -1), 1e4);
+  const off = Math.abs(c[0] - BLADE.sweet), edge = Math.abs(across) / BLADE.half, middle = clamp(1 - (off / .3) ** 2, 0, 1) * clamp(1.25 - .55 * edge * edge, .2, 1);
+  // A mistimed swing has less of the body behind it.
+  const weight = 1 - .72 * smooth((Math.abs(s) - .022) / .075);
+  // Away from the middle the bat twists in the hands, so it acts lighter and gives less back.
+  const force = impact(b, n, plan.defend ? .1 : (.12 + .42 * middle) * weight, .25, moving, (plan.defend ? .45 : 1.15) * weight / (1 + (off / .22) ** 2 + .5 * edge * edge));
+  if (!force) return null;
+  b.p = add(near, n, BALL.radius + 1e-4); b.bounces = 0; b.rolling = false; b.swing = 0;
+  const speed = size(b.v), edged = edge > .92 && dot(n, bat.face) < .92 || edge > 1.05;
+  return {kind: 'bat', force, middle, edged, speed, angle: Math.atan2(b.v[0], -b.v[2]), rise: Math.asin(clamp(b.v[1] / (speed || 1), -1, 1)), at: near};
+}
+
+// ---- One ball, from the bowler's hand until it is dead ----
+// rules.side: 'any' makes every ball over a side line out, 'air' only one that goes over without bouncing.
+// Call step() with real time. field, when given, is asked what the bowler does about a hit (see fielder.js).
+export function makeDelivery(world, thrown, {rules = {side: 'any', wides: false}, level = LEVELS.intermediate, field = null} = {}) {
+  const ball = copyBall(thrown.ball), ideal = forecast(thrown.ball, -1.5);
+  const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, bowled: false, caught: false, held: false, step, swing};
+  let spare = 0;
+  // at is only given by replays, which repeat a stored swing.
+  function swing(shot, at) {
+    if (d.swungAt !== null || d.result || d.time > ideal.t + .12) return false;
+    d.shot = shot; d.swungAt = at ?? d.time + spare; d.plan = planShot(thrown.ball, shot, level);
+    const late = d.swungAt + SWING.lead - d.plan.t; d.early = -late;       // positive: swung too soon
+    d.plan.lead = clamp(SWING.lead - late * (1 - level.assist), .1, .24);
     return true;
   }
-  const finish = (kind, runs = 0, why = '') => { d.result = {kind, runs, why}; };
+  d.moment = () => d.plan ? d.time - d.swungAt - d.plan.lead : null;       // the s of batAt
+  const finish = (kind, runs = 0, why = '', how = '') => { d.result = {kind, runs, why, how}; };
   function judge() {
     const [x, y, z] = ball.p;
     if (!d.hit) {
-      if (z > -.02 && z - ball.v[2] * STEP <= -.02 && Math.abs(x) < STUMPS.half + BALL.radius && y < STUMPS.height + BALL.radius) { d.bowled = true; ball.v = [ball.v[0] * .4 + (x || .1) * 3, 1.2, ball.v[2] * .35]; return finish('out', 0, 'Bowled'); }
-      if (z > 1.2) finish('out', 0, 'Missed, dot ball');
+      if (z > -.02 && z - ball.v[2] * STEP <= -.02) {
+        if (Math.abs(x) < STUMPS.half + BALL.radius && y < STUMPS.height + BALL.radius) { d.bowled = true; ball.v = [ball.v[0] * .4 + (x || .1) * 3, 1.2, ball.v[2] * .35]; return finish('out', 0, 'Bowled', 'bowled'); }
+        d.wide = d.swungAt === null && (Math.abs(x) > .89 || y > 1.9);
+      }
+      if (z > 1.2) { if (d.wide) finish('wide', rules.wides ? 1 : 0, 'Wide ball'); else finish('dot', 0, d.swungAt === null ? 'Left alone' : 'Missed'); }
       return;
     }
-    d.distance = Math.max(d.distance, -z);
-    if (Math.abs(x) > SIDE) return finish('out', 0, x > 0 ? 'Out over the H Block side' : 'Out over the Library side');
-    if (d.stopped && d.distance > 15) return finish('runs', 2);        // off the far hoop: it can't rebound into an out
-    if (z > .3) return finish('out', 0, 'Went behind, not in front');
-    if (z < -ROPE) return finish('runs', d.landed ? 4 : 6);
-    if (Math.hypot(ball.v[0], ball.v[2]) < .5 && ball.rolling || (after += STEP) > 14) {
-      const runs = d.distance > 15 ? 2 : d.distance > 8 ? 1 : 0;
-      finish(runs ? 'runs' : 'out', runs, runs ? '' : 'Dot ball');
-    }
+    const out = Math.hypot(x, z + 1.4); if (!d.landed) d.carry = out; d.far = Math.max(d.far, out);
+    if (z < -COURT.front && Math.abs(x) <= COURT.side + .3) return finish('runs', d.landed || d.touched ? 4 : 6);
+    if (Math.abs(x) > COURT.side && (rules.side === 'any' || !d.landed && !d.touched)) return finish('out', 0, x > 0 ? 'Over the H Block side' : 'Over the Library side', 'side');
+    const say = field?.judge(d); if (say) return finish(say.kind, say.runs, say.why, say.how);
+    if (!field && (ball.rolling && Math.hypot(ball.v[0], ball.v[2]) < .3)) { const runs = clamp(Math.floor(d.far / 8), 0, 3); finish(runs ? 'runs' : 'dot', runs, runs ? '' : 'No run'); }
   }
   function step(dt) {
     const events = []; spare += dt;
     while (spare >= STEP) {
-      spare -= STEP; const s = d.swungAt === null ? -1 : d.time - (d.swungAt + LEAD);
-      let event = null;
-      if (d.plan && !d.hit && !d.result && s > -LEAD - STEP && s < FOLLOW && ball.p[2] > -2.6 && ball.p[2] < .4) {
-        for (let i = 0; i < FINE && !event; i++) {
-          const e = world.advance(ball, STEP / FINE); if (e) events.push(e);
-          event = meet(ball, d.plan, s + (i + 1) * STEP / FINE, STEP / FINE);
-        }
-        if (event) { d.hit = event; events.push(event); }
-      } else { event = world.advance(ball); if (event) { events.push(event); if (d.hit && event.kind === 'ground') d.landed = true; if (d.hit && event.kind === 'wall') d.stopped = true; } }
+      spare -= STEP; let event = null; const s = d.moment();
+      if (d.held) { d.time += STEP; field?.step?.(d, STEP); continue; }       // the bowler has it
+      if (d.plan && !d.hit && !d.result && s > -d.plan.lead - STEP && s < SWING.follow && ball.p[2] > -2.9 && ball.p[2] < .4) {
+        for (let i = 0; i < FINE && !event; i++) { const e = world.advance(ball, STEP / FINE); if (e) events.push(e); event = meet(ball, d.plan, s + (i + 1) * STEP / FINE); }
+        if (event) { d.hit = event; d.hitAt = d.time; event.carry = carry(ball); events.push(event); field?.start(d); }
+      } else {
+        event = world.advance(ball);
+        if (event) { events.push({...event, at: [...ball.p]}); if (d.hit) { if (event.kind === 'ground') d.landed = true; else { d.touched = true; field?.rethink(d); } } }
+      }
       d.time += STEP;
-      if (!d.result) { judge(); if (d.result) events.push({...d.result, kind: 'result'}); }
+      if (d.hit) field?.step?.(d, STEP);
+      if (!d.result) { judge(); if (d.result) events.push({...d.result, kind: 'result', outcome: d.result.kind}); }
     }
     return events;
   }
   return d;
-}
-
-// The rules: six balls to hit a six. A six gives six fresh balls. A dot ball, a miss or a hit to the side is out.
-export const newInnings = () => ({score: 0, sixes: 0, balls: 0, left: 6, over: ''});
-export function tally(s, result) {
-  const left = result.runs === 6 ? 6 : s.left - 1;
-  return {score: s.score + result.runs, sixes: s.sixes + (result.runs === 6), balls: s.balls + 1, left, over: result.kind === 'out' || !result.runs ? result.why || 'Dot ball' : left ? '' : 'Six balls without a six'};
 }

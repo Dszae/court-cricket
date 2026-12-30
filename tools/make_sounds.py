@@ -27,3 +27,32 @@ for s in rng.uniform(.1, 2.9, 150):
     i = int(s * R); n = min(400, a.size - i); claps[i:i + n] += band(rng.normal(size=400), 900, 4000)[:n] * np.exp(-np.arange(n) / 60) * rng.uniform(.3, 1)
 save('cheer', (crowd * .5 + claps * 1.6) * np.minimum(a / .25, 1) * np.clip((3.2 - a) / 1.4, 0, 1), .8)
 a = t(1.3); save('groan', sum(band(rng.normal(size=a.size), f, f * 1.35) for f in (230, 380, 610)) * np.minimum(a / .15, 1) * np.exp(-a * 2.6), .6)
+a = t(.16); save('edge', sum(g * np.sin(2 * np.pi * f * a) * np.exp(-a * d) for f, g, d in ((1750, 1, 95), (2900, .7, 130), (720, .4, 70))) + band(rng.normal(size=a.size), 2000, 7000) * np.exp(-a * 220) * .7, .7)
+a = t(.4); save('wall', np.sin(2 * np.pi * 92 * a) * np.exp(-a * 22) + band(rng.normal(size=a.size), 90, 900) * np.exp(-a * 38) * .9, .75)
+a = t(.9); save('roll', band(rng.normal(size=a.size), 120, 700) * (1 + .4 * np.sin(2 * np.pi * 13 * a)) * np.minimum(a / .08, 1) * np.exp(-a * 3.2), .3)
+a = t(.2); save('catch', band(rng.normal(size=a.size), 250, 2600) * np.exp(-a * 55) + np.sin(2 * np.pi * 190 * a) * np.exp(-a * 45) * .8, .85)
+a = t(.28); save('whoosh', band(rng.normal(size=a.size), 500, 2400) * np.sin(np.pi * a / .28) ** 3, .3)
+a = t(.05); save('tap', np.sin(2 * np.pi * 880 * a) * np.exp(-a * 90), .35)
+bell = lambda f, s, n: np.where(n > s, (np.sin(2 * np.pi * f * (n - s)) + .4 * np.sin(4 * np.pi * f * (n - s)) + .15 * np.sin(6 * np.pi * f * (n - s))) * np.exp(-np.maximum(n - s, 0) * 5) * np.minimum(np.maximum(n - s, 0) / .006, 1), 0)
+a = t(1.1); save('four', sum(bell(f, s, a) for f, s in ((392, 0), (523.25, .11), (659.25, .22))), .55)
+a = t(1.7); save('six', sum(bell(f, s, a) for f, s in ((392, 0), (523.25, .1), (659.25, .2), (783.99, .3), (1046.5, .42), (1318.5, .42))), .6)
+# A quiet campus afternoon: far voices, air and a few birds. The end fades into the start, so it loops.
+def loop(x, s): n = int(s * R); k = np.linspace(0, 1, n); x[:n] = x[:n] * k + x[-n:] * (1 - k); return x[:-n]
+a = t(13); air = band(rng.normal(size=a.size), 90, 420) * .5 + sum(band(rng.normal(size=a.size), f, f * 1.4) * np.clip(np.sin(2 * np.pi * r * a + p), 0, 1) ** 2 * .35 for f, r, p in ((320, .31, 0), (560, .23, 2), (820, .41, 4)))
+for s in (1.2, 1.45, 4.8, 7.1, 7.3, 7.52, 10.6): n = np.clip(a - s, 0, .14); air += np.sin(2 * np.pi * (3100 * n + 4200 * n * n)) * np.sin(np.pi * n / .14) ** 2 * .35
+save('campus', loop(air, 1), .3)
+# Menu music: hand drum and plucked string in D, 100 beats a minute, four bars twice.
+beat = .6; bars = 8; a = t(beat * 4 * bars); song = np.zeros(a.size)
+def put(x, s): i = int(s * R); n = min(len(x), song.size - i); song[i:i + n] += x[:n]; rest = len(x) - n; song[:max(0, rest)] += x[n:]
+def pluck(f, s=1.4):
+    n = int(R / f); line = rng.uniform(-1, 1, n); out = np.empty(int(s * R))
+    for i in range(out.size): out[i] = line[i % n]; line[i % n] = .497 * (line[i % n] + line[(i + 1) % n])
+    return out
+q = t(.5); low = np.sin(2 * np.pi * (72 + 40 * np.exp(-q * 30)) * q) * np.exp(-q * 9); high = (np.sin(2 * np.pi * 335 * q) + .5 * np.sin(2 * np.pi * 502 * q)) * np.exp(-q * 32) + band(rng.normal(size=q.size), 2000, 6000) * np.exp(-q * 160) * .3
+D = {'D': 146.83, 'E': 164.81, 'F#': 185, 'A': 220, 'B': 246.94, 'd': 293.66, 'e': 329.63, 'f#': 369.99, 'a': 440}; tune = ['D A d A f# d A d', 'B d f# d e d B A', 'E B e B d e B A', 'A e a e f# e d B']
+for b in range(bars):
+    at = b * 4 * beat
+    for i, n in enumerate(tune[b % 4].split()): put(pluck(D[n]) * (.42 if i % 4 else .55), at + i * beat / 2)
+    for i in (0, 3, 4, 7): put(low * (.8 if i in (0, 4) else .45), at + i * beat / 2)
+    for i in (1, 2, 3, 5, 6, 6.5, 7): put(high * (.3 if i % 1 == 0 else .18), at + i * beat / 2)
+save('music', song, .5)

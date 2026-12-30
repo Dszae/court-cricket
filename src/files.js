@@ -8,7 +8,7 @@ const list = {
 };
 // Android finds packed files by name alone, without the extension, so no picture may share a name with a .bin file.
 const pictures = {
-  plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'),
+  plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'), floor: require('../assets/court/floor.jpg'), ground: require('../assets/court/ground.jpg'), sky: require('../assets/court/sky.jpg'),
   batter: require('../assets/players/batter-skin.png'), bowler: require('../assets/players/bowler-skin.png'), umpire: require('../assets/players/umpire-skin.png'),
 };
 export const info = {court: require('../assets/court/court.json'), batter: require('../assets/players/batter.json'), bowler: require('../assets/players/bowler.json'), umpire: require('../assets/players/umpire.json')};
@@ -27,7 +27,8 @@ async function bytes(source) {
   return data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer;
 }
 
-async function picture(source) {
+const DETAIL = ['plaster', 'brick', 'concrete', 'grass', 'stone'];       // these only vary another colour, so they are plain numbers
+async function picture(source, name) {
   const asset = await local(source), t = new THREE.Texture();
   if (Platform.OS === 'web') {
     const image = new Image(); image.src = asset.uri; await image.decode(); t.image = image;
@@ -35,13 +36,15 @@ async function picture(source) {
     // expo-gl decodes the file itself when it is handed over as raw data.
     t.image = {data: {localUri: asset.localUri}, width: asset.width, height: asset.height}; t.isDataTexture = true;
   }
-  t.flipY = false; t.unpackAlignment = 1; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  t.flipY = false; t.unpackAlignment = 1; t.colorSpace = DETAIL.includes(name) ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }
 
-export async function loadAll(progress) {
+let loaded = null;       // kept, so a change of graphics quality doesn't read everything again
+export function loadAll(progress) { return loaded ??= read(progress).catch(e => { loaded = null; throw e; }); }
+async function read(progress) {
   const total = Object.keys(list).length + Object.keys(pictures).length; let n = 0;
-  const each = (source, read) => Promise.all(Object.entries(source).map(async ([k, v]) => { const out = await read(v); progress(++n / total); return [k, out]; })).then(Object.fromEntries);
+  const each = (source, load) => Promise.all(Object.entries(source).map(async ([k, v]) => { const out = await load(v, k); progress(++n / total); return [k, out]; })).then(Object.fromEntries);
   const [data, maps] = await Promise.all([each(list, bytes), each(pictures, picture)]);
   return {data, maps};
 }
