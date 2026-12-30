@@ -4,7 +4,7 @@ A batting game for Android and iOS, played on the basketball court at Thapathali
 
 ## How to play
 
-You bat. The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. Hitting the glass backboard of either hoop is also 6, even after a bounce. The bowler fields his own bowling. He runs, stops the ball, and catches it if you hit it in the air within his reach. One drop, one hand counts too: now and then he takes the ball one-handed after a single bounce, and that's out. Shorter hits are worth the runs you can finish before he throws it back.
+You bat. The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. Hitting the glass backboard of either hoop is also 6, even after a bounce. The bowler fields his own bowling. He runs, stops the ball, and catches it if you hit it in the air within his reach. One drop, one hand counts too: now and then he takes the ball one-handed after a single bounce, and that's out. Shorter hits are worth the runs you can finish before he throws it back. A ball that hits your body and not the bat is no run, and there's no LBW.
 
 - Swipe up to loft the ball, down to keep it on the ground. Lean the swipe left or right to aim. Tap to defend.
 - The bat starts moving as soon as the swipe does, about 0.16 s before it meets the ball.

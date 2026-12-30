@@ -156,6 +156,37 @@ export function batAt(plan, s) {
   return {hands, down, face, side: cross(face, down)};
 }
 
+// ---- The batter's body ----
+// Where the drawn batter's joints are: hips, neck, head, left knee and foot, right knee and foot. In a shot x and z count from the hands at contact.
+// The poses come from people.js, and a test compares the two.
+const POSE = {
+  stand: [[-.54, .82, -.92], [-.38, 1.34, -.91], [-.33, 1.5, -.94], [-.35, .5, -1.21], [-.57, .05, -1.31], [-.31, .48, -.74], [-.56, .05, -.68]],
+  drive: [[-.3, .83, .27], [-.24, 1.35, .14], [-.21, 1.52, .09], [-.23, .54, -.1], [-.37, .05, -.13], [-.36, .48, .56], [-.58, .05, .74]],
+  off: [[-.27, .65, .09], [-.12, 1.17, .05], [-.08, 1.34, .01], [0, .38, -.03], [-.29, .05, .07], [.01, .38, .35], [-.31, .05, .49]],
+  leg: [[-.14, .6, .2], [-.04, 1.13, .11], [-.02, 1.3, .07], [-.3, .33, -.18], [-.43, .05, .15], [.25, .39, .43], [.01, .05, .69]],
+  block: [[-.34, .83, .11], [-.2, 1.34, 0], [-.16, 1.5, -.05], [-.25, .54, -.27], [-.41, .05, -.3], [-.41, .49, .45], [-.59, .05, .67]],
+};
+const LIMBS = [[0, 1, .15], [1, 2, .12], [0, 3, .085], [3, 4, .085], [0, 5, .085], [5, 6, .085]];       // from joint, to joint, thickness
+// s as in batAt. He strides into the shot, holds it, and walks back to his stance.
+export function bodyAt(plan, s) {
+  if (!plan) return POSE.stand;
+  const pose = POSE[plan.defend ? 'block' : !plan.flat ? 'drive' : plan.aim > 0 ? 'off' : 'leg'], k = smooth((s + plan.lead) / (plan.lead * .92)) * (1 - smooth((s - SWING.follow - .7) / .75));
+  const hands = batAt(plan, 0).hands; return pose.map((j, i) => mix(POSE.stand[i], [hands[0] + j[0], j[1], hands[2] + j[2]], k));
+}
+// Ball against the body: pads and clothes take most of the speed out of it.
+function strike(b, plan, s) {
+  if (b.p[1] > 1.8 || b.p[2] < -2.6 || b.p[2] > .3 || Math.abs(b.p[0] + .4) > 1.2) return null;
+  const body = bodyAt(plan, s); let best = null, deep = 0;
+  for (const [i, j, r] of LIMBS) {
+    const a = body[i], along = add(body[j], a, -1), gap = add(b.p, add(a, along, clamp(dot(add(b.p, a, -1), along) / dot(along, along), 0, 1)), -1);
+    if (b.rolling) gap[1] = 0;       // it stays on the ground
+    const far = size(gap), into = r + BALL.radius - far; if (into > deep && far > 1e-6) { deep = into; best = scale(gap, 1 / far); }
+  }
+  if (!best) return null;
+  b.p = add(b.p, best, deep); b.swing = 0;
+  const force = impact(b, best, .15, .3); return force ? {kind: 'body', force} : null;
+}
+
 // Ball against the blade, treated as a thin box. The hit weakens away from the sweet spot, and edges deflect.
 function meet(b, plan, s) {
   const bat = batAt(plan, s), rel = add(b.p, bat.hands, -1);
@@ -172,6 +203,8 @@ function meet(b, plan, s) {
   // Away from the middle the bat twists in the hands, so it acts lighter and gives less back.
   const force = impact(b, n, plan.defend ? .1 : (.12 + .42 * middle) * weight, .25, moving, (plan.defend ? .45 : 1.15) * weight / (1 + (off / .22) ** 2 + .5 * edge * edge));
   if (!force) return null;
+  // The hands hold the bat up, so the ball never carries on through it.
+  const leaving = dot(add(b.v, moving, -1), n); if (leaving < .4) b.v = add(b.v, n, .4 - leaving);
   b.p = add(near, n, BALL.radius + 1e-4); b.bounces = 0; b.rolling = false; b.swing = 0;
   const speed = size(b.v), edged = edge > .92 && dot(n, bat.face) < .92 || edge > 1.05;
   return {kind: 'bat', force, middle, edged, speed, angle: Math.atan2(b.v[0], -b.v[2]), rise: Math.asin(clamp(b.v[1] / (speed || 1), -1, 1)), at: near};
@@ -182,7 +215,7 @@ function meet(b, plan, s) {
 // Call step() with real time. field, when given, is asked what the bowler does about a hit (see fielder.js).
 export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEVELS.intermediate, field = null} = {}) {
   const ball = copyBall(thrown.ball), ideal = forecast(thrown.ball, -1.5);
-  const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, glass: false, bowled: false, caught: false, held: false, step, swing};
+  const d = {ball, thrown, ideal, time: 0, plan: null, swungAt: null, early: null, hit: null, hitAt: null, result: null, far: 0, carry: 0, landed: false, touched: false, glass: false, bowled: false, caught: false, held: false, padded: null, step, swing};
   let spare = 0, lastZ = 0;
   // at is only given by replays, which repeat a stored swing.
   function swing(shot, at) {
@@ -199,8 +232,9 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
     if (!d.hit) {
       if (z > -.02 && z - ball.v[2] * STEP <= -.02) {
         if (Math.abs(x) < STUMPS.half + BALL.radius && y < STUMPS.height + BALL.radius) { d.bowled = true; ball.v = [ball.v[0] * .4 + (x || .1) * 3, 1.2, ball.v[2] * .35]; return finish('out', 0, 'Bowled', 'bowled'); }
-        d.wide = d.swungAt === null && (Math.abs(x) > .89 || y > 1.9);
+        d.wide = d.padded === null && d.swungAt === null && (Math.abs(x) > .89 || y > 1.9);
       }
+      if (d.padded !== null && (z > 1.2 || d.time - d.padded > .5)) return finish('dot', 0, 'Hit the body');       // it may still roll on to the stumps
       if (z > 1.2) { if (d.wide) finish('wide', rules.wides ? 1 : 0, 'Wide ball'); else finish('dot', 0, d.swungAt === null ? 'Left alone' : 'Missed'); }
       return;
     }
@@ -226,6 +260,8 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
         event = world.advance(ball);
         if (event) { events.push({...event, at: [...ball.p]}); if (d.hit) { if (event.kind === 'ground') d.landed = true; else { d.touched = true; d.glass ||= event.what === 'board'; field?.rethink(d); } } }
       }
+      const struck = event?.kind === 'bat' ? null : strike(ball, d.plan, s);
+      if (struck) { events.push({...struck, at: [...ball.p]}); if (d.hit) field?.rethink(d); else d.padded ??= d.time; }
       d.time += STEP;
       if (d.hit) field?.step?.(d, STEP);
       if (!d.result) { judge(); if (d.result) events.push({...d.result, kind: 'result', outcome: d.result.kind}); }

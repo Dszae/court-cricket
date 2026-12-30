@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {makeWorld, newBall, bowl, makeDelivery, forecast, batAt, planShot, size, STEP} from '../src/physics.js';
+import {makeWorld, newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, size, STEP} from '../src/physics.js';
 import {makeFielder} from '../src/fielder.js';
+import {Batter} from '../src/people.js';
 import {BALL, COURT, DELIVERIES, LEVELS, SWING, TIMING} from '../src/config.js';
 import {MODES, judgeTiming, needed, newInnings, overs, tally} from '../src/scoring.js';
 import {ACHIEVEMENTS, SETTINGS, board, empty, record, repair} from '../src/career.js';
@@ -68,6 +69,25 @@ test('the bat moves without jumps, and different swipes are different shots', ()
   const t = bowl(random, {type: 'good'}).ball, names = new Set(); for (const shot of [{}, {loft: false}, {aim: .4, loft: false}, {aim: 1, loft: false}, {aim: 1.45, loft: false}, {aim: -.35, loft: false}, {aim: -.6, loft: false}, {aim: -1.1, loft: false}, {defend: true}]) {
     const p = planShot(t, shot); names.add(p.name); let last = null; for (let s = -SWING.lead; s <= SWING.follow; s += .002) { const b = batAt(p, s), tip = b.hands.map((v, i) => v + b.down[i] * .72); assert.ok(Math.abs(size(b.down) - 1) < .02 && Math.abs(size(b.face) - 1) < .02); if (last) assert.ok(Math.hypot(...tip.map((v, i) => v - last[i])) < .12, `${p.name} jumps at ${s}`); last = tip; }
   } assert.ok(names.size >= 8, [...names].join());
+});
+test('a defended ball comes back off the bat, never through it', () => {
+  for (const d of many(80, () => ball(0, {defend: true}, {field: false}))) if (d.hit && !d.hit.edged) assert.ok(d.ball.p[2] < d.hit.at[2] + .1, `ended at ${d.ball.p[2]}, met at ${d.hit.at[2]}`);
+});
+test('the ball stops at the batter\'s body, and that ball still ends', () => {
+  const thrown = {ball: newBall([-.45, .6, -8], [0, 1.9, 20])}, d = makeDelivery(plain, thrown, {}); let after = null; for (let i = 0; i < 1000 && !d.result; i++) if (d.step(STEP).some(e => e.kind === 'body')) after ??= d.ball.v[2];
+  assert.equal(d.result.why, 'Hit the body'); assert.ok(after !== null && after < 10, `went on at ${after} m/s`);
+});
+test('the body the ball hits is the body on the screen', () => {
+  const file = readFileSync(new URL('../assets/players/batter.bin', import.meta.url)), man = new Batter(JSON.parse(readFileSync(new URL('../assets/players/batter.json', import.meta.url))), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), null); man.lift = 1;
+  for (const shot of [null, {}, {loft: false}, {aim: 1.1}, {aim: -1.1}, {defend: true}]) {
+    const d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); d.time = d.ideal.t - SWING.lead; if (shot) { d.swing(shot); d.time = d.swungAt + d.plan.lead; } man.update(1, 0, {ready: true, delivery: d, watch: [0, 1, -5]});
+    const body = bodyAt(d.plan, d.moment()); for (const [i, name] of [[0, 'Hips'], [1, 'Neck'], [3, 'LeftLeg'], [5, 'RightLeg']]) { const gap = Math.hypot(...man.rig.at(name).slice(0, 3).map((v, k) => v - body[i][k])); assert.ok(gap < .16, `${JSON.stringify(shot)} ${name} is ${gap.toFixed(2)} m off`); }
+  }
+});
+test('the bowler goes round the batter, not through him', () => {
+  for (const x of [-1.2, -.6, -.5, -.3, 0]) { const l = LEVELS.beginner, f = makeFielder(plain, l.field, () => .5), d = makeDelivery(plain, bowl(() => .5, {level: l, type: 'good'}), {level: l}); d.swing({defend: true}); d.time = 2; d.hit = {}; d.hitAt = 2; d.ball = newBall([x, .036, .4], [0, 0, -.3]); d.ball.rolling = true; f.start(d);
+    for (let i = 0; i < 2400 && f.mode !== 'got'; i++) { d.time += STEP; f.step(d, STEP); const [hip] = bodyAt(d.plan, d.moment()); assert.ok(Math.hypot(f.p[0] - hip[0], f.p[1] - hip[2]) > .69, 'inside the batter'); }
+    assert.equal(f.mode, 'got', `never reached a ball at ${x}`); }
 });
 test('levels change timing and accuracy, not only speed', () => { const good = level => many(60, () => ball(.05, {}, {level})).filter(d => d.result.runs === 6).length; assert.ok(good('beginner') > good('expert')); const spread = level => { const x = many(200, () => forecast(bowl(random, {level: LEVELS[level], type: 'good'}).ball, 0).at[0]), m = x.reduce((a, b) => a + b) / 200; return x.reduce((a, b) => a + (b - m) ** 2, 0); }; assert.ok(spread('beginner') > spread('expert') * 1.3); });
 test('timing words', () => { const hit = {middle: .9}; assert.equal(judgeTiming(0, hit, TIMING), 'PERFECT!'); assert.equal(judgeTiming(.03, hit, TIMING), 'GOOD TIMING'); assert.equal(judgeTiming(.06, hit, TIMING), 'EARLY'); assert.equal(judgeTiming(-.06, hit, TIMING), 'LATE'); assert.equal(judgeTiming(.2, hit, TIMING), 'MISTIMED'); assert.equal(judgeTiming(0, {...hit, edged: true}, TIMING), 'EDGED'); });

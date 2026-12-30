@@ -1,12 +1,22 @@
 // The bowler after he has bowled: he reads the ball, runs, dives his hands at it, catches or stops it, and throws in.
 import {COURT, ONE_HAND, RUN} from './config.js';
-import {copyBall, clamp} from './physics.js';
+import {copyBall, clamp, bodyAt} from './physics.js';
 const LOOK = 1 / 80;       // looking ahead can be coarser than the game itself
 
 const ground = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const reachAt = y => y < 1.95 ? .85 : y < 2.45 ? .45 : -1;       // arm's length, less for a jump, nothing above that
 const EDGE = {x0: -8.5, x1: 7.9, z0: -25, z1: 2.6};       // fences and buildings stop him
+const ROOM = .7;       // he keeps this far from the batter's middle, near enough to pick up a ball at his feet
 const WAIT = 11;       // seconds after the hit when a ball nobody has picked up is dead
+
+// Pushes a spot out of the batter's space.
+const clear = (p, c, room = ROOM) => { const d = ground(p, c); return d >= room ? p : d < 1e-6 ? [c[0] + room, c[1]] : [c[0] + (p[0] - c[0]) * room / d, c[1] + (p[1] - c[1]) * room / d]; };
+// Where to head now: straight there, or past the batter's side if he is in the way.
+function around(p, to, c) {
+  const d = [to[0] - p[0], to[1] - p[1]], k = clamp(((c[0] - p[0]) * d[0] + (c[1] - p[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1), 0, 1), close = [p[0] + d[0] * k, p[1] + d[1] * k], gap = ground(close, c);
+  if (gap >= ROOM - 1e-6 || k === 0 || k === 1) return to;
+  return clear(gap < .01 ? [c[0] - d[1] * .01, c[1] + d[0] * .01] : close, c, ROOM + .15);       // dead straight at him: pick a side
+}
 
 export function makeFielder(world, skill, random = Math.random) {
   const f = {p: [.55, -16.4], v: 0, face: 0, mode: 'watch', goal: null, hands: null, gap: 9, start, rethink, step, judge, thrownAt: null};
@@ -40,10 +50,12 @@ export function makeFielder(world, skill, random = Math.random) {
   function step(d, dt) {
     if (f.mode === 'got') { if (d.time - f.gotAt > .25) f.v = Math.max(0, f.v - 9 * dt); return; }
     if (f.mode !== 'chase' || !f.goal) return;
-    const to = [d.ball.p[0], d.ball.p[2]], near = ground(f.p, to), aim = f.goal.spare < 0 && d.time > f.due ? to : f.goal.p, away = ground(f.p, aim);
+    const to = [d.ball.p[0], d.ball.p[2]], near = ground(f.p, to), [hip] = bodyAt(d.plan, d.moment()), man = [hip[0], hip[2]];
+    // If he was too late, or going round the batter made him so, he goes after the ball itself.
+    const goal = clear((f.goal.spare < 0 || f.detour) && d.time > f.due ? to : f.goal.p, man), away = ground(f.p, goal), aim = around(f.p, goal, man), leg = ground(f.p, aim); f.detour ||= aim !== goal;
     if (d.time > ready) {
       const stop = .55, want = away > stop ? skill.speed : Math.max(0, away / stop) * skill.speed * .6; f.v += clamp(want - f.v, -14 * dt, 9 * dt);
-      if (away > .05) { const k = Math.min(1, f.v * dt / away); f.p = [clamp(f.p[0] + (aim[0] - f.p[0]) * k, EDGE.x0, EDGE.x1), clamp(f.p[1] + (aim[1] - f.p[1]) * k, EDGE.z0, EDGE.z1)]; }
+      if (away > .05) { const k = Math.min(1, f.v * dt / (leg || 1)); f.p = clear([clamp(f.p[0] + (aim[0] - f.p[0]) * k, EDGE.x0, EDGE.x1), clamp(f.p[1] + (aim[1] - f.p[1]) * k, EDGE.z0, EDGE.z1)], man); }
       if (away > .4) { const a = Math.atan2(aim[0] - f.p[0], aim[1] - f.p[1]); let turn = (a - f.face + 9.4248) % 6.2832 - 3.1416; f.face += clamp(turn, -9 * dt, 9 * dt); }
       else { const a = Math.atan2(to[0] - f.p[0], to[1] - f.p[1]); const turn = (a - f.face + 9.4248) % 6.2832 - 3.1416; f.face += clamp(turn, -9 * dt, 9 * dt); }
     }
