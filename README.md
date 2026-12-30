@@ -74,5 +74,3 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 - This game is unofficial and not endorsed by the campus.
 - Bodies: MakeHuman base mesh and clothes, CC0, posed with ara3d (MIT).
 - Running and standing movement: the data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
-
-Third-party licences are in [NOTICE.md](NOTICE.md).
