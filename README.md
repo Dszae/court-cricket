@@ -12,7 +12,7 @@ You bat. The boundary is the painted rectangle of the basketball court, and only
 
 Three modes:
 
-- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. A dot ball is out unless you defended or edged it. So is a hit that clears the roof of the Library or H Block, except an edge. Hitting towards them is fine: off the wall or along the ground, the ball stays in play. An edge over the roof is a dead ball with no run, and an edge is out only if the bowler catches it.
+- **Six Challenge.** 6 balls to hit a six, and every six gives you 6 fresh balls. Miss a ball or leave it and you're out. A catch is out on the full or one drop, one hand, never after more drops. A ball he only fields, with no run, just uses up a ball. Also out is a hit that clears the roof of the Library or H Block, except an edge. Hitting towards them is fine: off the wall or along the ground, the ball stays in play. An edge over the roof is a dead ball with no run, and an edge is out only if the bowler catches it.
 - **Run Chase.** 2 or 5 overs and a target, with wickets, wides and strike rotation. Over the Library or H Block is out here too, unless you edged it.
 - **Practice.** Pick the delivery and bat as long as you like.
 
