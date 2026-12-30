@@ -29,8 +29,8 @@ Install Expo Go on the phone, join the same Wi-Fi and scan the QR code.
 
 Raise `version` and `android.versionCode` in `app.json`, then push a tag:
 
-    git tag v1.0.2
-    git push origin v1.0.2
+    git tag v1.0.3
+    git push origin v1.0.3
 
 GitHub Actions runs the tests, builds the APK and attaches it to a release. It is signed with the Android debug key, which is fine for trying it out but not for the Play Store.
 

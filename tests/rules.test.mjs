@@ -31,3 +31,7 @@ test('a six gives six fresh balls, and six balls without one ends it', () => {
   s = tally(s, six); assert.deepEqual([s.left, s.score, s.sixes], [6, 26, 1]); assert.ok(!s.over);
   for (let i = 0; i < 6; i++) { assert.ok(!s.over); s = tally(s, four); } assert.match(s.over, /without a six/);
 });
+test('no two packed files share a name on Android', () => {
+  const names = [...readFileSync(new URL('../src/files.js', import.meta.url), 'utf8').matchAll(/require\('\.\.\/(assets\/[^']+)\.(?!json)\w+'\)/g)].map(m => m[1]);
+  assert.ok(names.length > 8); assert.equal(new Set(names).size, names.length);
+});

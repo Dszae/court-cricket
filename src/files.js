@@ -6,9 +6,10 @@ import * as THREE from 'three';
 const list = {
   court: require('../assets/court/court.bin'), batter: require('../assets/players/batter.bin'), bowler: require('../assets/players/bowler.bin'), umpire: require('../assets/players/umpire.bin'),
 };
+// Android finds packed files by name alone, without the extension, so no picture may share a name with a .bin file.
 const pictures = {
   plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'),
-  batter: require('../assets/players/batter.png'), bowler: require('../assets/players/bowler.png'), umpire: require('../assets/players/umpire.png'),
+  batter: require('../assets/players/batter-skin.png'), bowler: require('../assets/players/bowler-skin.png'), umpire: require('../assets/players/umpire-skin.png'),
 };
 export const info = {court: require('../assets/court/court.json'), batter: require('../assets/players/batter.json'), bowler: require('../assets/players/bowler.json'), umpire: require('../assets/players/umpire.json')};
 

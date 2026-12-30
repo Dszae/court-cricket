@@ -100,8 +100,8 @@ def pack(name):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f'{name}.bin').write_bytes(b''.join(blob))
     (OUT / f'{name}.json').write_text(json.dumps(dict(stride=36, points=base, indices=len(faces), joints=joints, inverse=np.round(read(skin['inverseBindMatrices']), 6).ravel().tolist(), clips=clips), separators=(',', ':')))
-    atlas.quantize(256, method=Image.FASTOCTREE).save(OUT / f'{name}.png', optimize=True)
-    print(name, base, 'points', len(faces) // 3, 'triangles', (OUT / f'{name}.bin').stat().st_size, (OUT / f'{name}.png').stat().st_size)
+    atlas.quantize(256, method=Image.FASTOCTREE).save(OUT / f'{name}-skin.png', optimize=True)
+    print(name, base, 'points', len(faces) // 3, 'triangles', (OUT / f'{name}.bin').stat().st_size, (OUT / f'{name}-skin.png').stat().st_size)
 
 
 for who in ('batter', 'bowler', 'umpire'):
