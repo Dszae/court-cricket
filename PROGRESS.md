@@ -1,6 +1,6 @@
 # Progress
 
-State of the full rebuild on 31 December 2026. Tests, lint and the web build pass. This version hasn't been built or run on Android yet.
+State of the full rebuild on 31 December 2026. Tests, lint and the web build pass. The Android build was installed on an android-34 emulator, where practice and a full one-over match played through without a crash.
 
 ## Done
 
@@ -22,4 +22,4 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - Sound comes from the left or right in fixed versions, because expo-audio can't pan.
 - Commentary uses the phone's own voice, so it sounds different on each phone.
 - There are three body models. Fielders share one and differ by kit, number and skin.
-- The picture and the frame rate still have to be checked on a mid-range Android phone.
+- The frame rate still has to be checked on a real mid-range Android phone. The emulator draws in software, so it can't tell.
