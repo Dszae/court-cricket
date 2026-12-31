@@ -37,14 +37,14 @@ const SUNLIGHT = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectional
 // Gives three's own materials the campus's shadows and, on Lambert ones, a shine. gloss: 0 to 1, or read from the model when it has the attribute.
 export function lit(m, {gloss = 0, model = false, cloth = false, soft = false} = {}) {
   m.onBeforeCompile = s => {
-    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'sunColor']) s.uniforms[k] = U[k];
+    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'sunColor', 'glow']) s.uniforms[k] = U[k];
     s.vertexShader = `varying vec3 vSpot, vRest; varying float vGloss; ${model ? 'attribute float gloss;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvec4 spot = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nspot = instanceMatrix * spot;\n#endif\nvSpot = (modelMatrix * spot).xyz; vRest = position; vGloss = ${model ? 'gloss' : gloss.toFixed(2)};`);
     let f = s.fragmentShader.replace('#include <lights_fragment_begin>', SUNLIGHT).replace('#include <lights_fragment_maps>', MIRROR);
-    if (model) f = f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb * vColor.rgb;');       // kit colours are stored the way screens show them
+    if (model) f = f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb * vColor.rgb; diffuseColor.rgb *= 1. + 1.4 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));');       // kit colours are stored the way screens show them. Dark cloth is lifted when the sun is low, or navy turns black
     if (cloth) f = f.replace('#include <normal_fragment_maps>', `if (vGloss < .1) {       // creases: a height over the resting body, turned into slopes on the screen
       vec3 r = vRest * vec3(1., 1., 1.); float h = sin(r.y * 31. + sin(r.x * 17. + r.z * 13.) * 2.1 + r.x * 9.) * .0021 + sin(r.y * 13. - r.x * 23. + sin(r.z * 19. + r.y * 11.) * 1.6) * .0026 + sin((r.x + r.y) * 420.) * sin((r.x - r.y) * 420.) * .00006;
       vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), c = cross(b, normal), e = cross(normal, a); float det = dot(a, c) * faceDirection; vec3 slope = sign(det) * (dFdx(h) * c + dFdy(h) * e); normal = normalize(abs(det) * normal - slope); }`);
-    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot, vRest; varying float vGloss; uniform vec3 sunColor;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
+    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot, vRest; varying float vGloss; uniform vec3 sunColor; uniform float glow;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0 && !defined( STANDARD )
       { vec3 v = normalize(vViewPosition), l = directionalLights[0].direction, h = normalize(v + l); float tight = mix(10., 130., vGloss), edge = pow(1. - max(dot(normal, v), 0.), 4.); outgoingLight += sunColor * inSun * max(dot(normal, l), 0.) * pow(max(dot(normal, h), 0.), tight) * vGloss * .8 + reflectedLight.indirectDiffuse * edge * (.35 + vGloss); }
       #endif
