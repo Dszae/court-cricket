@@ -66,13 +66,6 @@ class Light:
         return np.clip(seen / rays / 1.08, 0, 1)
 
 
-def relief(tex, strength):
-    """A picture's bumps as red and green slopes, and its light and dark in blue."""
-    grey = tex.mean(2); g = gaussian_filter(grey, .8, mode='wrap'); high = g - gaussian_filter(grey, 24, mode='wrap')
-    dx, dy = (np.roll(high, -1, 1) - np.roll(high, 1, 1)) * strength, (np.roll(high, -1, 0) - np.roll(high, 1, 0)) * strength
-    long_ = np.sqrt(dx * dx + dy * dy + 1); return np.stack([.5 - dx / long_ * .5, .5 - dy / long_ * .5, np.clip(grey / grey.mean() * .5, 0, 1)], -1)
-
-
 def main():
     d = np.load(REPO / 'build/model/display.npz')
     groups = json.loads((REPO / 'build/model/groups.json').read_text(encoding='utf-8'))
@@ -126,7 +119,7 @@ def main():
         paint(edge(z - z0, .025) * edge(x, 1.32), (.8, .78, .72), .3); paint(edge(z - z0 - s * CREASE, .025) * edge(x, 1.36), (.8, .78, .72), .3)
         for q in (-1.32, 1.32): paint(edge(x - q, .025) * band(min(z0 - s * .2, z0 + s * 1.8), max(z0 - s * .2, z0 + s * 1.8), z), (.8, .78, .72), .3)
     for q in (-.89, .89): paint(edge(x - q, .018) * band(-CREASE, 0, z), (.8, .78, .72), .4)      # wide guides
-    OUT.mkdir(parents=True, exist_ok=True); [q.unlink() for q in OUT.glob('*.jpg')]
+    OUT.mkdir(parents=True, exist_ok=True); [q.unlink() for k in ('floor*', 'ground*', 'cloud') for q in OUT.glob(k + '.jpg')]       # the wall and ground scans come from pack_scans.py
     save = lambda a, name, q=88: Image.fromarray((a * 255 + .5).astype('u1')).save(OUT / name, quality=q)
     save(show(c), 'floor.jpg'); save(L, 'floor-sky.jpg', 90)
     x, z, c, L = ground(FAR, 2048, 2048, False); h, w = x.shape
@@ -202,10 +195,6 @@ def main():
             parts.append(dict(kind=name, back=b, start=start, count=int(q.sum() * 3))); start += int(q.sum() * 3)
     index = np.concatenate(index).astype('<u4'); corners, order = np.unique(np.round(block.reshape(-1, 3), 2).astype('<f4'), axis=0, return_inverse=True); order = order.ravel().astype('<u4')
     (OUT / 'court.bin').write_bytes(b''.join(verts) + index.tobytes() + corners.tobytes() + order.tobytes()); print('blockers', len(block))
-    for name in {k['kind'] for k in parts}:                  # each picture only varies the stored colour
-        src = REPO / f'assets/textures/{name}.jpg'
-        if src.exists():
-            tex = np.asarray(Image.open(src).convert('RGB').resize((512, 512), Image.LANCZOS)) / 255.; Image.fromarray((relief(tex, {'brick': 5, 'stone': 6, 'grass': 4}.get(name, 3)) * 255 + .5).astype('u1')).save(OUT / f'{name}.jpg', quality=90, subsampling=0)
     # One leaf cluster, and cloud noise that repeats without a seam.
     big = Image.new('RGBA', (512, 512), (120, 120, 120, 0)); pen = ImageDraw.Draw(big); q = np.random.default_rng(11)
     for _ in range(46):

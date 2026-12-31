@@ -26,6 +26,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Surfaces (`assets/court`)
+
+Concrete, brick, plaster, stone, grass and the pitch mat are photo scans from Poly Haven (https://polyhaven.com), released under CC0: concrete_floor_02, red_bricks_04, white_plaster_02, stone_wall, leafy_grass and hessian_230. `tools/pack_scans.py` made them smaller.
+
 ## Players (`assets/players`)
 
 Bodies and clothes come from MakeHuman, released under CC0. They were put together with ara3d (MIT).

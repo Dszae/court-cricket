@@ -64,13 +64,15 @@ export function surface(N, height, {bump = 1, repeat = [1, 1], low = .7} = {}) {
   return {map, roughnessMap: map, normalMap};
 }
 
-// The campus. look: rough, relief (bumps), sway (moves in the wind), card (a leaf), glass, floor (the flat pictures).
-const LOOK = {plain: {rough: .75}, plaster: {rough: .9, bump: .55}, brick: {rough: .85, bump: .9}, concrete: {rough: .88, bump: .7}, grass: {rough: 1, bump: 1}, stone: {rough: .92, bump: 1.1}, glass: {rough: .06, glass: true}, foliage: {rough: .8, sway: true, dim: .55}, leaf: {rough: .7, sway: true, card: true}};
-function campus(kind, map, quality, extra = {}) {
-  const l = {...LOOK[kind], ...extra}, m = new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: l.rough}), flags = {MAP: map, BUMP: quality.relief && l.bump, SWAY: l.sway, CARD: l.card, GLASS: l.glass, FLOOR: l.floor, NEAR: l.near, HOOPS: kind === 'plain' && !l.floor, SOFT: quality.soft, RICH: quality.relief};
+// The campus. Walls carry photo-scanned surfaces (tools/pack_scans.py), which only vary the paint underneath.
+// look: rough, bump, mean (the scan's average roughness), tile (scans for each unit of the model's own mapping), keep (how much of the scan shows), sway (moves in the wind), card (a leaf), glass, floor (the flat pictures).
+const LOOK = {plain: {rough: .72, scan: 'plaster', bump: .5, mean: .91, tile: 1.6, keep: .5}, plaster: {rough: .9, bump: 1, mean: .91, tile: .64}, brick: {rough: .85, bump: 1.3, mean: .8, tile: .36, dye: [.3, .105, .062]}, concrete: {rough: .85, bump: 1.2, mean: .52, tile: .82, keep: .5}, grass: {rough: .95, bump: 1, mean: .69, tile: .6, dim: .6}, stone: {rough: .88, bump: 1.3, mean: .83, tile: .82}, glass: {rough: .06, glass: true}, foliage: {rough: .8, sway: true, dim: .55}, leaf: {rough: .7, sway: true, card: true}};
+function campus(kind, maps, quality, extra = {}) {
+  const l = {...LOOK[kind], ...extra}, map = l.floor || maps[l.scan || kind], relief = maps[(l.scan || kind) + 'Relief'], m = new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: l.rough}), flags = {MAP: map, BUMP: quality.relief && l.bump && !l.floor, SWAY: l.sway, CARD: l.card, GLASS: l.glass, FLOOR: l.floor, NEAR: l.near, HOOPS: kind === 'plain' && !l.floor, SOFT: quality.soft, RICH: quality.relief};
   for (const k in flags) if (flags[k]) m.defines[k] = '';
   if (l.glass) m.envMapIntensity = 3;
-  const own = {map2: {value: map || null}, open: {value: l.open || null}, grain: {value: l.grain || null}};
+  const own = {map2: {value: map || null}, open: {value: l.open || null}, relief: {value: relief || null}};
+  if (l.floor) for (const k of ['concrete', 'mat', 'grass']) { own[k] = {value: maps[k]}; own[k + 'Relief'] = {value: maps[k + 'Relief']}; }
   m.customProgramCacheKey = () => 'campus' + kind;
   m.onBeforeCompile = s => {
     for (const k of ['sun', 'sunColor', 'horizon', 'glow', 'time', 'sunMatrix', 'sunDepth', 'sunSize']) s.uniforms[k] = U[k]; Object.assign(s.uniforms, own);
@@ -103,7 +105,11 @@ function campus(kind, map, quality, extra = {}) {
     #ifdef HOOPS
     varying float vHoop;
     #endif
-    uniform sampler2D map2, open, grain; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
+    uniform sampler2D map2, open, relief; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
+    vec3 scan(vec3 t) { t *= 2.; return t * t; }
+    #ifdef FLOOR
+    uniform sampler2D concrete, concreteRelief, mat, matRelief, grass, grassRelief;
+    #endif
     ${SHADOW}\n` + s.fragmentShader.replace('#include <color_fragment>', `
       vec3 n = normalize(vNormal2), albedo = pow(vPaint.rgb, vec3(2.2)); float up = vPaint.a, rough = roughness, metal = metalness;
       #ifdef CARD
@@ -111,30 +117,50 @@ function campus(kind, map, quality, extra = {}) {
       #elif defined(FLOOR)
       albedo = texture2D(map2, vAt).rgb; up = texture2D(open, vAt).r;
       #elif defined(MAP)
-      vec3 t = texture2D(map2, vAt).rgb; albedo *= t.b * 2.; rough = clamp(rough + (.5 - t.b) * .35, .3, 1.);
+      ${l.dye ? `albedo = mix(albedo, vec3(${l.dye}), .55);` : ''}       // fired clay is browner than the model's paint
+      vec2 at = vAt * ${(l.tile || 1).toFixed(2)}; albedo *= mix(vec3(1.), scan(texture2D(map2, at).rgb), ${(l.keep || 1).toFixed(2)});
       #ifdef BUMP
-      vec3 side = abs(n), u = side.x > side.y && side.x > side.z ? vec3(0., 0., -1.) : vec3(-1., 0., 0.), v = side.y > side.x && side.y > side.z ? vec3(0., 0., -1.) : vec3(0., 1., 0.); vec2 slope = (t.rg * 2. - 1.) * ${(l.bump || 0).toFixed(2)}; n = normalize(n + u * slope.x + v * slope.y);
+      vec3 t = texture2D(relief, at).rgb, side = abs(n), u = side.x > side.y && side.x > side.z ? vec3(0., 0., -1.) : vec3(-1., 0., 0.), v = side.y > side.x && side.y > side.z ? vec3(0., 0., -1.) : vec3(0., 1., 0.); vec2 slope = (t.rg * 2. - 1.) * ${(l.bump || 0).toFixed(2)}; n = normalize(n + u * slope.x + v * slope.y); rough = clamp(rough + (t.b - ${(l.mean || .5).toFixed(2)}) * .8, .3, 1.);
       #endif
       #endif
       albedo *= ${(l.dim || 1).toFixed(2)};
-      #if defined(FLOOR) && defined(NEAR)
-      // Paint is smoother than the concrete under it. The picture's own colours say where it is: blue, green, yellow and white.
-      vec3 raw = albedo; float mat = step(abs(vSpot.x), 1.36) * step(vSpot.z, 1.25) * step(-21.37, vSpot.z), court = step(abs(vSpot.x), 6.5) * step(vSpot.z, 2.8) * step(-22.65, vSpot.z);
-      float paintwork = court * max(smoothstep(.55, .68, raw.b), (1. - mat) * max(smoothstep(1.04, 1.22, raw.g / max(raw.r, .01)), 1. - smoothstep(.2, .45, raw.b / max(raw.r, .01))));
-      rough = mix(mix(rough, .4, paintwork), .97, mat * (1. - paintwork));
-      #endif
-      #if defined(FLOOR) && defined(RICH)
-      { vec3 g = texture2D(grain, vSpot.xz * .62).rgb, fine = texture2D(grain, vSpot.zx * 2.3).rgb; vec2 slope = (g.rg + fine.rg - 1.) * .55;
+      #ifdef FLOOR
+      vec3 raw = albedo; vec2 dx = dFdx(vSpot.xz), dy = dFdy(vSpot.xz); float lawn = smoothstep(1., 1.12, raw.g / max(raw.r, .01)) * smoothstep(1.05, 1.3, raw.g / max(raw.b, .01)), paintwork = 0., onMat = 0.;
       #ifdef NEAR
-        float far = smoothstep(3., 9., distance(cameraPosition, vSpot)); slope = mix(slope, vec2(cos(vSpot.x * 184.8) * .28, cos(vSpot.z * 184.8) * .28) * (1. - far), mat) * (1. - .7 * paintwork); rough = clamp(rough + (g.b - .5) * .5, .28, 1.);
+      // Paint is smoother than the concrete under it. The picture's own colours say where it is: blue, green, yellow and white.
+      float court = step(abs(vSpot.x), 6.5) * step(vSpot.z, 2.8) * step(-22.65, vSpot.z); onMat = step(abs(vSpot.x), 1.36) * step(vSpot.z, 1.25) * step(-21.37, vSpot.z); lawn *= 1. - court;
+      paintwork = court * max(smoothstep(.55, .68, raw.b), (1. - onMat) * max(smoothstep(1.04, 1.22, raw.g / max(raw.r, .01)), 1. - smoothstep(.2, .45, raw.b / max(raw.r, .01))));
       #endif
-        albedo *= .86 + .28 * fine.b; n = normalize(vec3(slope.x, 1., slope.y)); }
+      // One scan for each spot. The slopes of the position are worked out beforehand, so choosing between them leaves no seams.
+      vec3 t = vec3(.5, .5, 0.); float mean = 0.;
+      if (onMat > .5) {
+        vec2 p = vSpot.xz * 1.25; vec3 flatter = mix(texture2D(map2, vAt, 3.).rgb, raw, paintwork); albedo = flatter * mix(scan(textureGrad(mat, p, dx * 1.25, dy * 1.25).rgb), vec3(1.), .5 * paintwork);
+      #ifdef RICH
+        t = textureGrad(matRelief, p, dx * 1.25, dy * 1.25).rgb; mean = .58;
+      #endif
+        rough = mix(.95, .7, paintwork);
+      } else if (lawn > .5) {
+        vec2 p = vSpot.xz * .5; albedo = raw * vec3(.5, .56, .42) * scan(textureGrad(grass, p, dx * .5, dy * .5).rgb) * (.7 + .6 * textureGrad(grass, p.yx * .13, dx.yx * .065, dy.yx * .065).g);
+      #ifdef RICH
+        t = textureGrad(grassRelief, p, dx * .5, dy * .5).rgb; mean = .69;
+      #endif
+        rough = .95;
+      } else {       // the second, larger copy breaks up the repeat
+        vec2 p = vSpot.xz * .5; vec3 near = scan(textureGrad(concrete, p, dx * .5, dy * .5).rgb), wide = scan(textureGrad(concrete, p.yx * .23 + .37, dx.yx * .115, dy.yx * .115).rgb); albedo = raw * .84 * mix(mix(vec3(1.), near, .38) * mix(vec3(1.), wide, .28), vec3(1.), .5 * paintwork);
+      #ifdef RICH
+        t = textureGrad(concreteRelief, p, dx * .5, dy * .5).rgb; mean = .52;
+      #endif
+        rough = mix(rough, .45, paintwork);
+      }
+      #ifdef RICH
+      vec2 slope = (t.rg * 2. - 1.) * 1.2 * (1. - .5 * paintwork); n = normalize(vec3(slope.x, 1., slope.y)); rough = clamp(rough + (t.b - mean) * .8, .3, 1.);
+      #endif
       #endif
       #ifdef HOOPS
       if (vHoop > .2) {       // .5: a painted board. 1: a steel post or rim
         float scuff = .5;
       #ifdef RICH
-        vec3 s = texture2D(grain, (abs(n.z) > .6 ? vSpot.xy : abs(n.y) > .6 ? vSpot.xz : vSpot.zy) * 1.7).rgb; scuff = s.b; n = normalize(n + (s.rgr - .5) * .12);
+        vec3 s = texture2D(relief, (abs(n.z) > .6 ? vSpot.xy : abs(n.y) > .6 ? vSpot.xz : vSpot.zy) * .8).rgb; scuff = s.b - .41;
       #endif
         rough = clamp((vHoop > .75 ? .42 : .3) + (.5 - scuff) * .5, .2, .8); metal = vHoop > .75 ? .45 : 0.;
       }
@@ -187,9 +213,9 @@ export class Court {
     g.setAttribute('position', new THREE.InterleavedBufferAttribute(floats, 3, 0)); g.setAttribute('uv', new THREE.InterleavedBufferAttribute(floats, 2, 3)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(signed, 3, 20, true)); g.setAttribute('paint', new THREE.InterleavedBufferAttribute(bytes, 4, 24, true)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
     markHoops(floats, bytes, info); g.setAttribute('hoop', new THREE.InterleavedBufferAttribute(bytes, 1, 23, true));
     U.cloud.value = maps.cloud; this.back = []; this.glass = [];
-    const materials = info.parts.map((p, i) => { g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps[p.kind], quality, {grain: maps.concrete}); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
+    const materials = info.parts.map((p, i) => { g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -20), 120); const all = still(new THREE.Mesh(g, materials)); all.receiveShadow = !!quality.soft; scene.add(all);
-    const ground = {floor: true, grain: maps.concrete}; const floor = slab(info.near, .002, campus('plain', maps.floor, quality, {...ground, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps.ground, quality, {...ground, open: maps.groundSky, rough: .95})));
+    const floor = slab(info.near, .002, campus('plain', maps, quality, {floor: maps.floor, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps, quality, {floor: maps.ground, open: maps.groundSky, rough: .95})));
     const sky = still(new THREE.Mesh(new THREE.SphereGeometry(170, 32, 20, 0, Math.PI * 2, 0, Math.PI * .54), heavens(true))); sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
     this.scene = scene; this.reflect = !!quality.relief; this.dome = new THREE.Scene(); const dome = new THREE.Mesh(sky.geometry, heavens(false)); dome.frustumCulled = false; this.dome.add(dome); this.dome.background = new THREE.Color();
     // The campus as the sun sees it: everything that blocks light, and the leaves.
