@@ -64,8 +64,8 @@ function Game() {
     else if (kind === 'bowled') { setIntro(null); show({panel: null, state: 'live', thrown: `${d.noball ? 'No-ball. ' : ''}${d.name}, ${Math.round(d.pace * 3.6)} km/h`}); play('whoosh', .7, 10); }
     else if (kind === 'swing') play('whoosh', .5);
     else if (kind === 'bounce') play('bounce', d.force / 9, d.away);
-    else if (kind === 'wall') play('wall', d.force / 14, d.away, d.x); else if (kind === 'rim') play('rim', .3 + d.force / 14, d.away); else if (kind === 'body') play('catch', d.force / 20);
-    else if (kind === 'step') play('step', .5, d.away); else if (kind === 'throw') play('whoosh', .35, d.away);
+    else if (kind === 'wall') play(d.what === 'fence' || d.what === 'board' ? d.what : 'wall', d.force / 14, d.away, d.x); else if (kind === 'rim') play('rim', .3 + d.force / 14, d.away); else if (kind === 'body') play('catch', d.force / 20);
+    else if (kind === 'step') play('step', .55, d.away, d.x); else if (kind === 'throw') play('whoosh', .35, d.away);
     else if (kind === 'roll') { if (d.speed > 2.5) play('roll', d.speed / 14, d.away); }
     else if (kind === 'bat' || kind === 'edge') { play(kind, .35 + d.force / 45); buzz(d.middle > .7); }
     else if (kind === 'stumps') { play('stumps'); buzz(true); } else if (kind === 'catch') play('catch', d.soft ? .5 : 1, d.away, d.x); else if (kind === 'drop') play('groan', .5);

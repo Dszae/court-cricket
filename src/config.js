@@ -50,6 +50,6 @@ export const RUN = {single: 2.75, release: .7, throwing: 24, most: 3};       // 
 
 // pixels: across the short side of the screen. sun and shade: sizes of the shadow pictures of the campus and of what moves on the court. glow: bloom.
 export const QUALITY = {
-  low: {pixels: 540, msaa: 0, sun: 1024, shade: 512, sharp: 2}, medium: {pixels: 720, msaa: 2, sun: 2048, shade: 1024, sharp: 4, relief: true},
-  high: {pixels: 1080, msaa: 4, sun: 2048, shade: 2048, sharp: 8, glow: true, relief: true, soft: true, cloth: true}, ultra: {pixels: 1440, msaa: 4, sun: 4096, shade: 2048, sharp: 16, glow: true, relief: true, soft: true, cloth: true, rich: true},
+  low: {leaves: .4, pixels: 540, msaa: 0, sun: 1024, shade: 512, sharp: 2}, medium: {leaves: .65, pixels: 720, msaa: 2, sun: 2048, shade: 1024, sharp: 4, relief: true},
+  high: {leaves: 1, pixels: 1080, msaa: 4, sun: 2048, shade: 2048, sharp: 8, glow: true, relief: true, soft: true, cloth: true}, ultra: {leaves: 1, pixels: 1440, msaa: 4, sun: 4096, shade: 2048, sharp: 16, glow: true, relief: true, soft: true, cloth: true, rich: true},
 };

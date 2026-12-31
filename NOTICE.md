@@ -32,11 +32,15 @@ Concrete, brick, plaster, stone, grass and the pitch mat are photo scans from Po
 
 ## Players (`assets/players`)
 
-Bodies and clothes come from MakeHuman, released under CC0. They were put together with ara3d (MIT).
+Bodies and clothes come from MakeHuman, released under CC0. They were put together with ara3d 0.34.0 (MIT) and its data package ara3d-data 1.4.0 (CC0). `tools/pack_players.py` packs them; the trouser folds, shirt numbers and shading are its own work.
 
 The movement data was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
 The data is free to use, including in products that are sold, but the movement data itself may not be resold.
+
+## Ball, bat and stumps (`assets/gear`)
+
+Drawn from scratch by `tools/make_gear.py`. The maker's name on the bat is made up.
 
 ## Barlow Condensed (font)
 

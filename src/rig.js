@@ -40,11 +40,12 @@ export function track(keys, t) {
   const o = V(); for (let k = 0; k < 3; k++) o[k] = h1 * a[k] + h2 * (p ? (b[k] - p[1][k]) * k1 : 0) + h3 * b[k] + h4 * (n ? (n[1][k] - a[k]) * k2 : 0); return o;
 }
 
+export const PLAIN = [1700 / 2048, 1790 / 2048];       // the empty spot in every body's picture
 const FPS = 30, X = [1, 0, 0], NX = [-1, 0, 0], DOWN = [0, -1, 0], AHEAD = [0, 0, 1], BEHIND = [0, 0, -1];
 const SIDES = [['Left', 1], ['Right', -1]], FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'], BEND = [1.25, 1.45, .8];
 export class Rig {
   // parts: extra hard pieces such as pads, [{bone, geometry, color}], already placed on the resting body.
-  constructor(info, buffer, texture, {dress, quality = {}, like} = {}) {       // like: another rig to share clothes and shape with, so a side in the field costs one body
+  constructor(info, buffer, maps, {dress, quality = {}, like} = {}) {       // like: another rig to share clothes and shape with, so a side in the field costs one body
     this.quality = quality;
     const n = this.n = info.joints.length; this.id = {}; this.parent = info.joints.map(j => j.parent); info.joints.forEach((j, i) => { this.id[j.name] = i; });
     this.rq = new Float64Array(n * 4); this.rp = new Float64Array(n * 3); info.joints.forEach((j, i) => { this.rq.set(j.r, i * 4); this.rp.set(j.t, i * 3); });
@@ -52,8 +53,9 @@ export class Rig {
     this.arm = [far(this.at('LeftArm'), this.at('LeftForeArm')), far(this.at('LeftForeArm'), this.at('LeftHand'))]; this.leg = [far(this.at('LeftUpLeg'), this.at('LeftLeg')), far(this.at('LeftLeg'), this.at('LeftFoot'))];
     this.hip = this.at('Hips')[1]; this.ankle = this.at('LeftFoot')[1];
     this.clips = like ? like.clips : {}; if (!like) for (const c of info.clips) this.clips[c.name] = this.resample(c.tracks, buffer);
+    this.now = 0; this.beat = this.hip * 97 % 6 + (like ? 2 : 0); this.gaze = null; this.treads = {Left: {}, Right: {}};
     this.old = {q: this.lq.slice(), p: V().slice()};
-    this.mesh = like ? this.body(info, like.mesh.geometry, like.material) : this.skin(info, buffer, texture, dress?.(this));
+    this.mesh = like ? this.body(info, like.mesh.geometry, like.material) : this.skin(info, buffer, maps, dress?.(this));
   }
   // Clips at an even rate, so playing one is a lookup.
   resample(tracks, buffer) {
@@ -68,24 +70,26 @@ export class Rig {
     if (!move) for (let f = 0; f <= frames; f++) hips.set(this.rp.subarray(0, 3), f * 3);
     return {length, frames, bones: turns.map(t => t.i), q, hips, tall: this.hip};
   }
-  skin(info, buffer, texture, parts = []) {
+  skin(info, buffer, [map, relief], parts = []) {
     const W = info.stride, bytes = new Uint8Array(buffer, 0, info.points * W), extra = parts.reduce((s, p) => s + p.geometry.attributes.position.count, 0), out = new Uint8Array((info.points + extra) * W); out.set(bytes);
-    const view = new DataView(out.buffer), index = [...new Uint16Array(buffer, info.points * W, info.indices)]; let at = info.points;
-    // The spare byte of each colour says how shiny the spot is: cloth hardly, skin a little, a helmet a lot.
-    for (let i = 0; i < info.points; i++) { const o = i * W, u = view.getFloat32(o + 12, true), v = view.getFloat32(o + 16, true), bare = out[o + 24] === 255 && out[o + 25] === 255 && out[o + 26] === 255 && !(u > .92 && v > .87); out[o + 27] = bare ? 62 : 8; }
+    const full = this.quality.cloth, view = new DataView(out.buffer), index = [...new Uint16Array(buffer, info.points * W + (full ? 0 : info.indices * 2), full ? info.indices : info.lean)]; let at = info.points;       // phones on Low and Medium draw a list with half the triangles over the same corners
+    // Upper arms are drawn in a little under the sleeves, or a raised elbow pushes them through the cloth.
+    for (const [side] of SIDES) { const i = this.id[side + 'Arm'], a = this.restAt(side + 'Arm'), b = this.restAt(side + 'ForeArm'), l = far(a, b); for (let v = 0; v < info.points; v++) { const o = v * W; if (out[o + 27] !== 1 || ![0, 1, 2, 3].some(k => out[o + 28 + k] === i && out[o + 32 + k] > 90)) continue; const p = V(view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true)), in_ = .012 * (1 - ease((dot(plus(p, a, -1), plus(b, a, -1)) / l / l - .35) / .3)); for (let k = 0; k < 3; k++) view.setFloat32(o + k * 4, p[k] - view.getInt8(o + 20 + k) / 127 * in_, true); } }
+    // The spare byte of each colour says what the spot is: 0 cloth, 1 skin, 2 hair, 3 an eye, 4 a shoe. From 16 up it is gear, shinier the higher.
     for (const {bone, geometry, color, gloss = .3} of parts) {
       const p = geometry.attributes.position, m = geometry.attributes.normal, c = [color >> 16 & 255, color >> 8 & 255, color & 255];
       for (let i = 0; i < p.count; i++) {
-        const o = (at + i) * W; view.setFloat32(o, p.getX(i), true); view.setFloat32(o + 4, p.getY(i), true); view.setFloat32(o + 8, p.getZ(i), true); view.setFloat32(o + 12, 1900 / 2048, true); view.setFloat32(o + 16, 900 / 1024, true);
-        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); out.set([...c, gloss * 255], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
+        const o = (at + i) * W; view.setFloat32(o, p.getX(i), true); view.setFloat32(o + 4, p.getY(i), true); view.setFloat32(o + 8, p.getZ(i), true); view.setFloat32(o + 12, PLAIN[0], true); view.setFloat32(o + 16, PLAIN[1], true);
+        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); out.set([...c, 16 + gloss * 239], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
       }
       for (let i = 0; i < (geometry.index ? geometry.index.count : p.count); i++) index.push(at + (geometry.index ? geometry.index.getX(i) : i)); at += p.count; geometry.dispose();
     }
-    this.rows = out; this.view = view; this.stride = W; this.count = at;
+    this.rows = out; this.view = view; this.body0 = info.points;       // corners before the gear
+    this.stride = W; this.count = at;
     const g = new THREE.BufferGeometry(), floats = new THREE.InterleavedBuffer(new Float32Array(out.buffer), W / 4), small = new THREE.InterleavedBuffer(out, W), signed = new THREE.InterleavedBuffer(new Int8Array(out.buffer), W);
     const set = (name, data, n, offset, scaled) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(data, n, offset, scaled));
     set('position', floats, 3, 0); set('uv', floats, 2, 3); set('normal', signed, 3, 20, true); set('color', small, 3, 24, true); set('gloss', small, 1, 27, true); set('skinIndex', small, 4, 28, false); set('skinWeight', small, 4, 32, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1)); this.colours = small;
-    const material = this.material = lit(new THREE.MeshLambertMaterial({map: texture, vertexColors: true, alphaTest: .45, side: THREE.DoubleSide}), {model: true, cloth: this.quality.cloth, soft: this.quality.soft});
+    const Kind = this.quality.relief ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial, material = this.material = lit(new Kind({map, vertexColors: true, side: THREE.DoubleSide, ...(this.quality.relief && {normalMap: relief, normalScale: new THREE.Vector2(1.15, -1.15)})}), {model: relief, soft: this.quality.soft, fine: this.quality.glow});
     return this.body(info, g, material);
   }
   body(info, g, material) {
@@ -95,7 +99,7 @@ export class Rig {
   // Repaints clothes. from: list of stored colours, to: the new one.
   paint(changes) {
     this.home ??= this.rows.slice(); const o = this.rows, h = this.home, W = this.stride;
-    for (let i = 0; i < this.count; i++) { const a = i * W + 24, key = h[a] << 16 | h[a + 1] << 8 | h[a + 2], c = changes[key]; if (c !== undefined) { o[a] = c >> 16; o[a + 1] = c >> 8 & 255; o[a + 2] = c & 255; } }
+    for (let i = 0; i < this.count; i++) { const a = i * W + 24, key = h[a] << 16 | h[a + 1] << 8 | h[a + 2], c = key === 0xffffff && h[a + 3] !== 1 ? undefined : changes[key]; if (c !== undefined) { o[a] = c >> 16; o[a + 1] = c >> 8 & 255; o[a + 2] = c & 255; } }
     this.colours.needsUpdate = true;
   }
   at(name) { const i = this.id[name] * 3; return V(this.wp[i], this.wp[i + 1], this.wp[i + 2]); }
@@ -132,6 +136,7 @@ export class Rig {
     this.aim(upper, thigh, restPole, joint, pole); this.aim(lower, shin, restPole, V(dir[0] * reach - joint[0], dir[1] * reach - joint[1], dir[2] * reach - joint[2]), pole);
   }
   torso(at, hipYaw, hipPitch, hipRoll, yaw, pitch, roll, look) {
+    const air = Math.sin(this.now * 1.9 + this.beat); pitch -= air * .016; at[1] += air * .0025;       // breath
     const low = euler(hipYaw, hipPitch, hipRoll), top = euler(yaw, pitch, roll); this.top = Q().slice(); this.top[0] = top[0]; this.top[1] = top[1]; this.top[2] = top[2]; this.top[3] = top[3];
     this.hips(at, low); this.turn('Spine', blend(low, top, .3)); this.turn('Spine1', blend(low, top, .65)); this.turn('Spine2', top);
     if (look) {
@@ -156,9 +161,30 @@ export class Rig {
     for (const f of FINGERS) for (let i = 1; i < 4; i++) bend(`${side}Hand${f}${i}`, 0, 0, 1, s * k * BEND[i - 1]);
     bend(side + 'HandThumb2', 0, 1, 0, -s * k * .7);
   }
+  // Swings the whole leg from the hip, by the least turn that brings the foot to a spot. The foot keeps its own angle.
+  shift(side, dx, dy, dz) {
+    const hip = this.id[side + 'UpLeg'], foot = this.id[side + 'Foot'], from = this.at(side + 'UpLeg'), now = this.at(side + 'Foot'), a = unit(plus(now, from, -1)), b = unit(V(now[0] + dx - from[0], now[1] + dy - from[1], now[2] + dz - from[2])), c = cross(a, b), w = 1 + dot(a, b), l = Math.sqrt(dot(c, c) + w * w), keep = this.get(this.wq, foot).slice();
+    this.world(hip, mul(Q(c[0] / l, c[1] / l, c[2] / l, w / l), this.get(this.wq, hip))); for (const n of ['Leg', 'Foot']) { const i = this.id[side + n]; this.put(this.wq, i, mul(this.get(this.wq, this.parent[i]), this.get(this.lq, i))); this.carry(i); } this.world(foot, keep);
+  }
+  // Mocap feet skate a little when the stride and the ground covered don't agree. A foot that is down stays where it landed, and eases back once it lifts.
+  tread(dt) {
+    this.forward();
+    for (const [side] of SIDES) {
+      const s = this.treads[side], p = this.at(side + 'Foot'), high = p[1] - this.ankle, far_ = s.on ? Math.hypot(s.x - p[0], s.z - p[2]) : 0;
+      if (high > .06 || far_ > .22) s.on = false; else if (!s.on && high < .045) { s.on = true; this.landed = side; s.x = p[0] + (s.dx || 0); s.z = p[2] + (s.dz || 0); }
+      const k = Math.exp(-dt * 14); s.dx = s.on ? s.x - p[0] : (s.dx || 0) * k; s.dz = s.on ? s.z - p[2] : (s.dz || 0) * k; const lift = Math.max(0, -high);
+      if (Math.abs(s.dx) + Math.abs(s.dz) + lift > .002) this.shift(side, s.dx, lift, s.dz);
+    }
+  }
+  settle() { for (const s of Object.values(this.treads)) { s.on = false; s.dx = s.dz = 0; } }
+  // Both eyes turn to what he watches, as far as eyes can.
+  eyes() {
+    const h = this.id.Head, rest = this.get(this.bq, h), turned = mul(this.get(this.wq, h), back(rest)), e = this.at('Head'), d = spin(back(turned), unit(plus(this.gaze, e, -1))), look = mul(mul(turned, euler(clamp(Math.atan2(d[0], d[2]), -.5, .5), clamp(-Math.atan2(d[1], Math.hypot(d[0], d[2])), -.3, .3))), rest).slice(), flat = mul(look, back(this.get(this.bq, h)));
+    for (const [side] of SIDES) { const i = this.id[side + 'Eye']; if (i !== undefined) this.put(this.wq, i, mul(flat, this.get(this.bq, i))); }
+  }
   // Hands the finished pose to the graphics chip.
   finish() {
-    this.forward(); const {out, wq, wp, bq, bp} = this;
+    this.forward(); if (this.gaze) this.eyes(); const {out, wq, wp, bq, bp} = this;
     for (let i = 0, o = 0; i < this.n; i++, o += 16) {
       const a = i * 4, b = i * 3, x1 = -bq[a], y1 = -bq[a + 1], z1 = -bq[a + 2], w1 = bq[a + 3], x0 = wq[a], y0 = wq[a + 1], z0 = wq[a + 2], w0 = wq[a + 3];
       const x = w0 * x1 + x0 * w1 + y0 * z1 - z0 * y1, y = w0 * y1 - x0 * z1 + y0 * w1 + z0 * x1, z = w0 * z1 + x0 * y1 - y0 * x1 + z0 * w1, w = w0 * w1 - x0 * x1 - y0 * y1 - z0 * z1;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, legBefore, size, STEP} from '../src/physics.js';
-import {Batter} from '../src/people.js';
+import {Batter, Bowler} from '../src/people.js';
 import {BALL, DELIVERIES, LEVELS, SWING} from '../src/config.js';
 import {ball, deg, file as fileAt, json, many, plain, random, real, reseed} from './help.mjs';
 
@@ -39,11 +39,20 @@ test('the ball stops at the batter\'s body, and that ball still ends', () => {
   assert.equal(d.result.why, 'Hit the body'); assert.ok(after !== null && after < 10, `went on at ${after} m/s`);
 });
 test('the body the ball hits is the body on the screen', () => {
-  const file = readFileSync(fileAt('assets/players/batter.bin')), man = new Batter(json('assets/players/batter.json'), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), null); man.lift = 1;
+  const file = readFileSync(fileAt('assets/players/batter.bin')), man = new Batter(json('assets/players/batter.json'), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), [null, null, {}]); man.lift = 1;
   for (const shot of [null, {}, {loft: false}, {aim: 1.1}, {aim: -1.1}, {defend: true}]) {
     const d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); d.time = d.ideal.t - SWING.lead; if (shot) { d.swing(shot); d.time = d.swungAt + d.plan.lead; } man.update(1, 0, {ready: true, delivery: d, watch: [0, 1, -5]});
     const body = bodyAt(d.plan, d.moment()); for (const [i, name] of [[0, 'Hips'], [1, 'Neck'], [3, 'LeftLeg'], [5, 'RightLeg']]) { const gap = Math.hypot(...man.rig.at(name).slice(0, 3).map((v, k) => v - body[i][k])); assert.ok(gap < .16, `${JSON.stringify(shot)} ${name} is ${gap.toFixed(2)} m off`); }
   }
+});
+test('a running fielder does not skate: a foot that is down stays down', () => {
+  const read = f => { const b = readFileSync(fileAt(f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, man = new Bowler(json('assets/players/bowler.json'), read('assets/players/bowler.bin'), [null, null, {}]), dt = 1 / 60, f = {p: [0, -10], v: 5, face: 0, mode: 'watch', gap: 9}; let worst = 0, held = 0, was = null;
+  for (let i = 0; i < 180; i++) {
+    f.p = [0, f.p[1] + f.v * dt]; man.field(i * dt, dt, [0, 1, 20], f, null); const now = ['Left', 'Right'].map(s => ({at: man.rig.at(s + 'Foot').slice(), on: man.rig.treads[s].on}));
+    if (was && i > 30) for (const k of [0, 1]) if (was[k].on && now[k].on) { const slid = Math.hypot(now[k].at[0] - was[k].at[0], now[k].at[2] - was[k].at[2]); held++; worst = Math.max(worst, slid); }
+    was = now;
+  }
+  assert.ok(held > 20, `only ${held} planted frames`); assert.ok(worst < .02, `a planted foot slid ${worst} m in a frame`);
 });
 test('levels change timing and accuracy, not only speed', () => { const good = level => many(60, () => ball(.05, {}, {level})).filter(d => d.result.runs === 6).length; assert.ok(good('beginner') > good('expert')); const spread = level => { const x = many(200, () => forecast(bowl(random, {level: LEVELS[level], type: 'good'}).ball, 0).at[0]), m = x.reduce((a, b) => a + b) / 200; return x.reduce((a, b) => a + (b - m) ** 2, 0); }; assert.ok(spread('beginner') > spread('expert') * 1.3); });
 test('spin and seam change the ball, not just its name', () => {

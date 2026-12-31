@@ -1,6 +1,6 @@
 # Progress
 
-State of the full rebuild on 31 December 2026. Tests, lint and the web build pass. The Android build was installed on an android-34 emulator, where practice and a full one-over match played through without a crash.
+State of the full rebuild on 31 December 2026. Tests, lint and the web build pass. The new graphics have been played in a browser only. The last Android build tested on an android-34 emulator is from before them, so run that check again before a release.
 
 ## Done
 
@@ -9,9 +9,9 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - Teams: five a side with a keeper, field settings, chasing, throwing, run-outs, stumpings, a running partner and a computer side that bats and bowls.
 - Modes: Quick Match, Tournament, Run Chase, Six Challenge, Time Challenge, Practice, Custom Match.
 - Bowling by the player: pick the bowler, the ball, the spot and the field, then time the release.
-- Graphics: live sun with shadows, five times of day or a day that moves on, clouds, wind in the leaves, wall and floor relief, four quality levels.
+- Graphics: live sun with shadows, five times of day or a day that moves on, gliding from one hour to the next, clouds, wind in the leaves and shirts, scanned walls and floor, sky light baked into a picture, four quality levels. The houses outside the campus wall are made up.
 - Players: leg and arm reach that lands where it's aimed, walking, running, throwing, celebrating, kits and skin tones.
-- Cameras, exact replays, close-ups, scorecards, commentary, records and 16 achievements.
+- Cameras of their own for sixes, fours and wickets, three replay angles, exact replays, close-ups, scorecards, commentary, records and 16 achievements.
 
 ## Not done
 
@@ -22,4 +22,6 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - Sound comes from the left or right in fixed versions, because expo-audio can't pan.
 - Commentary uses the phone's own voice, so it sounds different on each phone.
 - There are three body models. Fielders share one and differ by kit, number and skin.
+- No compressed textures, because expo-gl has no loader for them, and no motion blur. Phones don't get the soft background in replays: reading depth through expo-gl hasn't been tried on one.
+- Players don't have moving faces or simulated cloth. The shirt only ripples in the wind.
 - The frame rate still has to be checked on a real mid-range Android phone. The emulator draws in software, so it can't tell.

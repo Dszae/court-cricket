@@ -2,14 +2,16 @@
 
     python tools/export_court.py ../repo      (after `python build.py model` there; needs numpy, pillow, scipy, embreex, trimesh)
 
-How much sky each spot can see is ray traced here and stored beside its colour. The phone adds the sun, so the time of day
-can change. The app works in metres: the batter's stumps at the origin, the bowler 20.12 m away at -z.
+How much sky each spot can see is ray traced here. Walls keep it in one picture (court-sky.jpg); leaves and thin things keep it
+beside their colour. The phone adds the sun, so the time of day can change. The app works in metres: the batter's stumps at the origin, the bowler 20.12 m away at -z.
 """
 import json, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, zoom
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import trimesh
 
@@ -23,6 +25,7 @@ SKIP = ('Context', 'Street edge')
 GROUND = ('Campus grounds', 'Main circulation', 'Car parking', 'Campus paths', 'Road edges')      # seen from above only, so they live in the picture
 KIND = {M.PLASTER: 'plaster', M.BRICK: 'brick', M.CONCRETE: 'concrete', M.GRASS: 'grass', M.STONE: 'stone', M.GLASS: 'glass', M.FOLIAGE: 'foliage'}
 KINDS = ['plain', 'plaster', 'brick', 'concrete', 'grass', 'stone', 'glass', 'foliage', 'leaf']
+ROOM = (2048, 1024)                     # the light picture's size
 NEAR = (-8., 8., -24.4, 4.4)            # the court slab, x0 x1 z0 z1
 FAR = (-62., 62., -92., 32.)
 CREASE, PITCH, SIDE, ROPE = 1.22, 20.12, 6.4, 22.56
@@ -66,13 +69,81 @@ class Light:
         return np.clip(seen / rays / 1.08, 0, 1)
 
 
+def stamp(c, r):
+    """One fallen leaf on the court picture. Most have blown against the edges."""
+    h, w = c.shape[:2]; per = w / (NEAR[1] - NEAR[0]); edge = r.random() < .8
+    x, z = (r.choice([-1, 1]) * (7.9 - r.exponential(.45)), r.uniform(NEAR[2], NEAR[3])) if edge else (r.uniform(NEAR[0], NEAR[1]), r.uniform(NEAR[2], NEAR[3]))
+    if abs(x) < 1.6: return
+    i, j, a, long_ = (x - NEAR[0]) * per, (z - NEAR[2]) * per, r.uniform(0, np.pi), r.uniform(.025, .05) * per; y0, x0 = max(0, int(j) - 9), max(0, int(i) - 9); part = c[y0:int(j) + 10, x0:int(i) + 10]
+    if part.size == 0: return
+    b, g = np.mgrid[y0:y0 + part.shape[0], x0:x0 + part.shape[1]]; u, v = (g - i) * np.cos(a) + (b - j) * np.sin(a), (b - j) * np.cos(a) - (g - i) * np.sin(a); on = np.clip(1.4 - np.hypot(u / long_, v / (long_ * .45)) * 1.2, 0, 1)[..., None]
+    part[:] = part * (1 - on) + np.array([(.20, .115, .035), (.13, .07, .03), (.26, .17, .05), (.10, .11, .03)][r.integers(4)]) * r.uniform(.7, 1.2) * on
+
+
+def town(boundary):
+    """Plain houses beyond the campus wall, so the city goes on. They stand for Kathmandu's rooftops in general; none is a real building."""
+    r = np.random.default_rng(21); tris, tint, kinds = [], [], []
+    def box(x0, x1, y0, y1, z0, z1, c, kind='plain'):
+        q = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], float)
+        for a, b, c_, d in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)): tris.extend([q[[a, b, c_]], q[[a, c_, d]]]); tint.extend([c] * 2); kinds.extend([KINDS.index(kind)] * 2)
+    walls = [(.44, .33, .20), (.46, .40, .30), (.36, .17, .10), (.42, .40, .37), (.30, .37, .33), (.50, .33, .22), (.33, .15, .09), (.38, .19, .12), (.24, .33, .42)]
+    x0, x1, z0, z1 = boundary; spots = [(x, z1 + 13 + row * 15) for row in (0, 1) for x in np.arange(-70, 60, 12.5)] + [(x, z0 - 24 - row * 15) for row in (0, 1) for x in np.arange(-90, 60, 12.5)] + [(x, z) for z in (-49, -63, -77) for x in np.arange(3, 62, 11.5)] + [(x1 + 13 + row * 15, z) for row in (0, 1) for z in np.arange(z0 - 10, z1 + 10, 12.5)]
+    for x, z in spots:
+        x, z = x + r.normal(0, 1.4), z + r.normal(0, 1.6); w, d, floors = r.uniform(4, 5.6), r.uniform(4, 5.6), int(r.integers(2, 6)); c = np.array(walls[r.integers(len(walls))]) * r.uniform(.75, 1.05); top = floors * 3.05
+        box(x - w, x + w, -1, top, z - d, z + d, c, 'brick' if c[0] > 2.4 * c[2] else 'plaster')
+        for k in range(1, floors + 1): box(x - w - .35, x + w + .35, k * 3.05 - .16, k * 3.05, z - d - .35, z + d + .35, c * .8 + .1)
+        box(x - w, x + w, top, top + .9, z - d, z - d + .15, c); box(x - w, x + w, top, top + .9, z + d - .15, z + d, c); box(x - w, x - w + .15, top, top + .9, z - d, z + d, c); box(x + w - .15, x + w, top, top + .9, z - d, z + d, c)
+        sx, sz = r.choice([-1, 1], 2); box(x + sx * w * .5 - 1.5, x + sx * w * .5 + 1.5, top, top + 2.5, z + sz * d * .5 - 1.7, z + sz * d * .5 + 1.7, c); box(x - sx * w * .5 - .6, x - sx * w * .5 + .6, top + 1.1, top + 2.6, z - .6, z + .6, (.012, .013, .016) if r.random() < .7 else (.05, .2, .42))       # stair head and water tank
+        if r.random() < .5:       # a balcony up the front, with a low wall
+            for k in range(1, floors): box(x - w * .6, x + w * .6, k * 3.05 - .16, k * 3.05, z - d - 1.3, z + d + 1.3, c * .8 + .1); box(x - w * .6, x + w * .6, k * 3.05, k * 3.05 + .85, z + d + 1.2, z + d + 1.3, c * .9); box(x - w * .6, x + w * .6, k * 3.05, k * 3.05 + .85, z - d - 1.3, z - d - 1.2, c * .9)
+        if r.random() < .5:       # iron rods left standing for the next floor
+            for i in (-1, 1):
+                for j in (-1, 1): box(x + i * (w - .2) - .13, x + i * (w - .2) + .13, top, top + 1.5, z + j * (d - .2) - .13, z + j * (d - .2) + .13, (.3, .29, .27))
+        across, high = int(r.integers(2, 5)), r.uniform(1.15, 1.6)
+        for k in range(floors):
+            for i in np.linspace(-.62, .62, across):
+                if r.random() < .12: continue
+                y = k * 3.05 + 1
+                for s in (-1, 1):
+                    for grow, c_, out in ((.09, (.62, .6, .55), .03), (0, (.02, .028, .035), .05)):
+                        box(x + i * w - .65 - grow, x + i * w + .65 + grow, y - grow, y + high + grow, z + s * d - out, z + s * d + out, c_); box(x + s * w - out, x + s * w + out, y - grow, y + high + grow, z + i * d - .65 - grow, z + i * d + .65 + grow, c_)
+    return np.array(tris), np.array(tint, float), np.array(kinds)
+
+
+def charts(p, normal, dense, size):
+    """Lay flat pieces side by side in one picture. Returns each corner's place in it, which triangles got one, and each texel's spot and normal."""
+    side = np.where(abs(normal[:, 1:2]) > .9, [[1., 0, 0]], np.cross([0, 1., 0], normal)); side /= np.linalg.norm(side, axis=1)[:, None]; high = np.cross(normal, side)
+    flat_ = np.stack([(p * side[:, None]).sum(2), (p * high[:, None]).sum(2)], 2); plane = np.round((p.mean(1) * normal).sum(1) / .01)
+    _, sheet_ = np.unique(np.column_stack([np.round(normal * 50), plane]), axis=0, return_inverse=True); sheet_ = sheet_.ravel()
+    _, corner = np.unique(np.column_stack([np.repeat(sheet_, 3), np.round(p.reshape(-1, 3) / .01)]), axis=0, return_inverse=True); corner = corner.ravel().reshape(-1, 3); m = corner.max() + 1
+    _, group = connected_components(coo_matrix((np.ones(len(p) * 2), (corner[:, [0, 0]].ravel(), corner[:, [1, 2]].ravel())), (m, m)), directed=False); group = group[corner[:, 0]]
+    _, group = np.unique(group, return_inverse=True); n = group.max() + 1
+    lo, hi = np.full((n, 2), 1e9), np.full((n, 2), -1e9); np.minimum.at(lo, group, flat_.min(1)); np.maximum.at(hi, group, flat_.max(1)); fine = np.zeros(n); np.maximum.at(fine, group, dense)
+    big = ((hi - lo).max(1) * fine > 5) & ((hi - lo).min(1) * fine > .8)
+    while True:
+        px = np.ceil((hi - lo) * fine[:, None]).astype(int) + 3; order = np.argsort(-px[:, 1]); at = np.zeros((n, 2), int); x, y, tall = 8, 0, 8
+        for g in order:
+            if not big[g]: continue
+            if x + px[g, 0] > size[0]: x, y, tall = 0, y + tall, 0
+            at[g] = x, y; x += px[g, 0]; tall = max(tall, px[g, 1])
+        if y + tall <= size[1] and px[big, 0].max() <= size[0]: break
+        fine *= .95
+    ok = big[group]; place_ = at[group][:, None] + 1.5 + (flat_ - lo[group][:, None]) * fine[group][:, None, None]; place_ = np.where(ok[:, None, None], place_, 4.)
+    spots, normals, texel = [], [], []; one = np.full(n, -1); one[group[::-1]] = np.arange(len(p))[::-1]
+    for g in np.flatnonzero(big):
+        a, b = np.meshgrid(np.arange(px[g, 0]), np.arange(px[g, 1])); q = lo[g] + (np.stack([a.ravel(), b.ravel()], 1) - 1.) / fine[g]; q = np.clip(q, lo[g] + .01, np.maximum(hi[g] - .01, lo[g] + .01)); k = one[g]
+        spots.append(side[k] * q[:, :1] + high[k] * q[:, 1:] + normal[k] * (p[k, 0] * normal[k]).sum()); normals.append(np.tile(normal[k], (len(q), 1))); texel.append(np.stack([a.ravel() + at[g, 0], b.ravel() + at[g, 1]], 1))
+    print('sky picture', n, 'pieces', big.sum(), 'kept', round(fine.max(), 2), 'texels a metre', y + tall, 'rows')
+    return place_ / size, ok, np.concatenate(spots), np.concatenate(normals), np.concatenate(texel)
+
+
 def main():
     d = np.load(REPO / 'build/model/display.npz')
     groups = json.loads((REPO / 'build/model/groups.json').read_text(encoding='utf-8'))
     v, f, col = d['vertices'] * 665. + [759, 0, 512], d['faces'], d['colors']
     code = M.assign(d['vertices'], f, col, d['kind'], groups, d['smooth'])[:, 0]
     t = v[f]; lo, hi = t.min(1), t.max(1)
-    keep = (hi[:, 0] > -40) & (lo[:, 0] < 760) & (hi[:, 2] > 180) & (lo[:, 2] < 960); flat = np.zeros(len(f), bool)
+    keep = (hi[:, 0] > -40) & (lo[:, 0] < 1240) & (hi[:, 2] > 180) & (lo[:, 2] < 960); flat = np.zeros(len(f), bool)
     cursor = 0
     for name, _, _, size in groups:
         part = slice(cursor, cursor + size)
@@ -87,6 +158,12 @@ def main():
     units = {k: p['units'] for k, p in json.loads((REPO / 'assets/textures/textures.json').read_text())['patches'].items()}
     kind = np.array([KINDS.index(KIND.get(k, 'plain')) for k in code[f[:, 0]]])
     p = place(t); albedo = (col[f][..., :3] / 255.) ** 2.2
+    # Tree crowns shrink a little, because the leaves that stand out from them make the outline.
+    leafy = np.flatnonzero(kind == KINDS.index('foliage')); _, corner = np.unique(np.round(p[leafy].reshape(-1, 3), 2), axis=0, return_inverse=True); corner = corner.ravel().reshape(-1, 3); m = corner.max() + 1
+    _, tree = connected_components(coo_matrix((np.ones(len(leafy) * 2), (corner[:, [0, 0]].ravel(), corner[:, [1, 2]].ravel())), (m, m)), directed=False); _, tree = np.unique(tree[corner[:, 0]], return_inverse=True); lo_, hi_ = np.full((tree.max() + 1, 3), 1e9), np.full((tree.max() + 1, 3), -1e9); np.minimum.at(lo_, tree, p[leafy].min(1)); np.maximum.at(hi_, tree, p[leafy].max(1))
+    middle_, wide_ = (lo_ + hi_) / 2, (hi_ - lo_).max(1); small = np.where(wide_ > 1.2, .8, 1.)[tree]; p[leafy] = middle_[tree][:, None] + (p[leafy] - middle_[tree][:, None]) * small[:, None, None]; print('crowns', (wide_ > 1.2).sum())
+    q, c_, k_ = town((-158, 30.4, -81.7, 36.8)); at_ = np.stack([STUMPS[0] - q[..., 0] / UNIT, q[..., 1] / UNIT + FLOOR, STUMPS[1] - q[..., 2] / UNIT], -1)
+    p, t, albedo, kind, flat = np.concatenate([p, q]), np.concatenate([t, at_]), np.concatenate([albedo, np.repeat(c_[:, None], 3, 1)]), np.concatenate([kind, k_]), np.concatenate([flat, np.zeros(len(q), bool)]); n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); f = np.arange(len(p))
     light = Light(p)
 
     # Ground pictures: look straight down, then light what is seen.
@@ -119,6 +196,7 @@ def main():
         paint(edge(z - z0, .025) * edge(x, 1.32), (.8, .78, .72), .3); paint(edge(z - z0 - s * CREASE, .025) * edge(x, 1.36), (.8, .78, .72), .3)
         for q in (-1.32, 1.32): paint(edge(x - q, .025) * band(min(z0 - s * .2, z0 + s * 1.8), max(z0 - s * .2, z0 + s * 1.8), z), (.8, .78, .72), .3)
     for q in (-.89, .89): paint(edge(x - q, .018) * band(-CREASE, 0, z), (.8, .78, .72), .4)      # wide guides
+    q = np.random.default_rng(5); [stamp(c, q) for _ in range(420)]
     OUT.mkdir(parents=True, exist_ok=True); [q.unlink() for k in ('floor*', 'ground*', 'cloud') for q in OUT.glob(k + '.jpg')]       # the wall and ground scans come from pack_scans.py
     save = lambda a, name, q=88: Image.fromarray((a * 255 + .5).astype('u1')).save(OUT / name, quality=q)
     save(show(c), 'floor.jpg'); save(L, 'floor-sky.jpg', 90)
@@ -154,15 +232,16 @@ def main():
     away = lambda p: np.linalg.norm(np.maximum(abs(p.mean(1) - [0, 1, -9]) - [7, 1, 13], 0), axis=1)
     big = longest(p) > .0035 * away(p); keep = big.copy(); keep[big] = seen(p[big], normal[big]) | (longest(p[big]) > 3)
     p, uv, albedo, normal, kind = (a[keep] for a in (p, uv, albedo, normal, kind)); print('kept', len(p))
-    while True:                      # split long edges so shadows have somewhere to land
+    whole, src = (p, uv, albedo, normal, kind), np.arange(len(p))
+    while True:                      # test long pieces bit by bit. A piece stays whole if any bit of it can be seen
         e = np.linalg.norm(p - np.roll(p, -1, 1), axis=2); k = e.argmax(1); long_ = e.max(1) > np.maximum(1.5, away(p) * .16)
         if not long_.any(): break
         def cut(a):
             r = np.arange(long_.sum()); q = a[long_]; A, B, C = q[r, k[long_]], q[r, (k[long_] + 1) % 3], q[r, (k[long_] + 2) % 3]; m = (A + B) / 2
             return np.concatenate([a[~long_], np.stack([A, m, C], 1), np.stack([m, B, C], 1)])
         same = lambda a: np.concatenate([a[~long_], a[long_], a[long_]])
-        p, uv, albedo, normal, kind = cut(p), cut(uv), cut(albedo), same(normal), same(kind)
-    keep = seen(p, normal); p, uv, albedo, normal, kind = (a[keep] for a in (p, uv, albedo, normal, kind)); print('split', len(p))
+        p, normal, src = cut(p), same(normal), same(src)
+    keep = np.unique(src[seen(p, normal)]); p, uv, albedo, normal, kind = (a[keep] for a in whole); print('seen', len(p))
     toward = (normal * (np.array([0, 2.5, -4]) - p.mean(1))).sum(1); face = np.where((toward < 0)[:, None], -normal, normal)      # light the side that is looked at
     inner = p * .97 + p.mean(1, keepdims=True) * .03
     key, first, back = np.unique(np.round(np.concatenate([inner.reshape(-1, 3) * 40, np.repeat(face, 3, 0) * 4], 1)), axis=0, return_index=True, return_inverse=True)
@@ -170,16 +249,19 @@ def main():
     # A corner buried in a pillar or another wall is black, and would smear over the whole triangle. Use the middle's light there.
     middle = light.sky(p.mean(1), face, 40)[:, None]; o, dv = inner.reshape(-1, 3) + np.repeat(face, 3, 0) * .004, np.repeat(face, 3, 0); hit = light.ray.intersects_first(o, dv); tri = light_tris[np.maximum(hit, 0)]; nn = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     buried = ((hit >= 0) & (((tri[:, 0] - o) * nn).sum(1) / ((dv * nn).sum(1) + 1e-12) < .3)).reshape(-1, 3); lit = np.where(buried, middle, lit); print('buried corners', buried.sum())
+    # Walls and slabs get their light from a picture, which keeps the soft dark corners a triangle's three points cannot.
+    room, charted, spots, normals, texel = charts(p, face, np.where(kind == KINDS.index('foliage'), 0, np.clip(150 / (away(p) + 12), .8, 11)), ROOM)
+    L = light.sky(spots, normals, 40); seen_, weight = np.ones(ROOM[::-1]), np.zeros(ROOM[::-1]); seen_[texel[:, 1], texel[:, 0]] = L; seen_[:8, :8] = 1; soft = gaussian_filter(seen_, .7); soft[:8, :8] = 1; save(soft, 'court-sky.jpg', 90); lit[charted] = 1
     colour, sky = show(albedo), lit; faces = np.repeat(face[:, None], 3, 1)
     # Leaves: small see-through cards over the simple crowns, turned to the light like the crown they grow on.
-    crown = np.flatnonzero((kind == KINDS.index('foliage')) & (away(p) < 42)); q = p[crown]; nq = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); area = np.linalg.norm(nq, axis=1) / 2; total = min(7000, int(area.sum() / .055)); pick = rng.choice(len(crown), total, p=area / area.sum())
-    r, m = np.sqrt(rng.random((total, 1))), rng.random((total, 1)); at = q[pick, 0] * (1 - r) + q[pick, 1] * r * (1 - m) + q[pick, 2] * r * m; out = face[crown][pick]; at = at + out * rng.uniform(-.05, .12, (total, 1))
+    crown = np.flatnonzero((kind == KINDS.index('foliage')) & (away(p) < 42)); q = p[crown]; nq = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); area = np.linalg.norm(nq, axis=1) / 2; total = min(9000, int(area.sum() / .009)); pick = rng.choice(len(crown), total, p=area / area.sum())
+    r, m = np.sqrt(rng.random((total, 1))), rng.random((total, 1)); at = q[pick, 0] * (1 - r) + q[pick, 1] * r * (1 - m) + q[pick, 2] * r * m; out = face[crown][pick]; at = at + out * rng.uniform(-.04, .34, (total, 1)) * np.clip(np.sqrt(area[pick])[:, None] * 2, .3, 1)
     way = out * .55 + rng.normal(0, .55, (total, 3)); way /= np.linalg.norm(way, axis=1)[:, None]; u = np.cross(way, rng.normal(0, 1, (total, 3))); u /= np.linalg.norm(u, axis=1)[:, None]; w = np.cross(way, u); wide = (np.clip(np.sqrt(area[pick]) * .55, .16, .42) * rng.uniform(.8, 1.25, total))[:, None]
     corner = [(-1, -1), (1, -1), (1, 1), (-1, 1)]; card = np.stack([at + (u * i + w * j) * wide for i, j in corner], 1); tip = np.array([[(i + 1) / 2, (j + 1) / 2] for i, j in corner]); order = [[0, 1, 2], [0, 2, 3]]
     glow = np.clip(show(albedo[crown][pick].mean(1)) * rng.uniform(.85, 1.25, (total, 1)), 0, 1); high_ = light.sky(at + out * .15, out, 24)
-    for o_ in order:
-        p, uv, normal = np.concatenate([p, card[:, o_]]), np.concatenate([uv, np.tile(tip[o_], (total, 1, 1))]), np.concatenate([normal, out]); kind = np.concatenate([kind, np.full(total, KINDS.index('leaf'))])
-        faces, colour, sky = np.concatenate([faces, np.repeat(out[:, None], 3, 1)]), np.concatenate([colour, np.repeat(glow[:, None], 3, 1)]), np.concatenate([sky, np.repeat(high_[:, None], 3, 1)])
+    twice = lambda a: np.repeat(a, 2, 0); fan = np.array(order)       # a card's two halves stay together, so a phone can draw only the first cards
+    p, uv, normal, kind = np.concatenate([p, card[:, fan].reshape(-1, 3, 3)]), np.concatenate([uv, np.tile(tip[fan], (total, 1, 1))]), np.concatenate([normal, twice(out)]), np.concatenate([kind, np.full(total * 2, KINDS.index('leaf'))])
+    corner3 = lambda a: np.repeat(twice(a)[:, None], 3, 1); faces, colour, sky, room = np.concatenate([faces, corner3(out)]), np.concatenate([colour, corner3(glow)]), np.concatenate([sky, corner3(high_)]), np.concatenate([room, np.full((total * 2, 3, 2), 4 / ROOM[0])])
     print('leaf cards', total)
     behind = p[..., 2].min(1) > .9                          # hidden while the camera stands behind the batter
     uv -= np.floor(uv.min(1) + 1e-6)[:, None]
@@ -188,9 +270,10 @@ def main():
         for b in (False, True):
             q = (kind == i) & (behind == b)
             if not q.any(): continue
-            rows = np.zeros(q.sum() * 3, dtype=[('p', '<f4', 3), ('uv', '<f4', 2), ('n', 'i1', 4), ('c', 'u1', 4)])
+            rows = np.zeros(q.sum() * 3, dtype=[('p', '<f4', 3), ('uv', '<f4', 2), ('n', 'i1', 4), ('c', 'u1', 4), ('l', '<u2', 2)])
             rows['p'], rows['uv'] = np.round(p[q].reshape(-1, 3), 4), np.round(uv[q].reshape(-1, 2), 4)
             rows['n'][:, :3], rows['c'][:, :3], rows['c'][:, 3] = np.round(faces[q].reshape(-1, 3) * 127), np.round(colour[q].reshape(-1, 3) * 255), np.round(sky[q].ravel() * 255)
+            rows['l'] = np.round(room[q].reshape(-1, 2) * 65535)
             u, inv = np.unique(rows, return_inverse=True); verts.append(u.tobytes()); index.append(inv.ravel() + base); base += len(u)
             parts.append(dict(kind=name, back=b, start=start, count=int(q.sum() * 3))); start += int(q.sum() * 3)
     index = np.concatenate(index).astype('<u4'); corners, order = np.unique(np.round(block.reshape(-1, 3), 2).astype('<f4'), axis=0, return_inverse=True); order = order.ravel().astype('<u4')
@@ -221,7 +304,7 @@ def main():
     rims = [dict(at=[0, round((20.2 - FLOOR) * UNIT, 3), spot(361, z + 8 * s)[1]], r=round(1.43 * UNIT, 3)) for z, s in ((367, 1), (525, -1))]
     walls.append(dict(a=[-30, -36.5], b=[20, -36.5], top=1.6, bounce=.4, kind='wall'))
     steps = [dict(z=spot(361, z)[1], y=lift(y)) for z, y in ((530, .93), (536.5, 0))]
-    (OUT / 'court.json').write_text(json.dumps(dict(stride=28, points=base, indices=len(index), parts=parts, nets=nets, near=NEAR, far=FAR, walls=walls, steps=steps, rims=rims, blockers=[len(corners), len(order)])))
+    (OUT / 'court.json').write_text(json.dumps(dict(stride=32, points=base, indices=len(index), parts=parts, nets=nets, near=NEAR, far=FAR, walls=walls, steps=steps, rims=rims, blockers=[len(corners), len(order)])))
     print(len(index) // 3, 'triangles', base, 'points', (OUT / 'court.bin').stat().st_size, 'bytes'); print([(p_['kind'], p_['back'], p_['count'] // 3) for p_ in parts]); print({q.name: q.stat().st_size for q in OUT.glob('*.jpg')})
 
 

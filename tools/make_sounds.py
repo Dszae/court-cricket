@@ -36,10 +36,13 @@ a = t(.05); save('tap', np.sin(2 * np.pi * 880 * a) * np.exp(-a * 90), .35)
 bell = lambda f, s, n: np.where(n > s, (np.sin(2 * np.pi * f * (n - s)) + .4 * np.sin(4 * np.pi * f * (n - s)) + .15 * np.sin(6 * np.pi * f * (n - s))) * np.exp(-np.maximum(n - s, 0) * 5) * np.minimum(np.maximum(n - s, 0) / .006, 1), 0)
 a = t(1.1); save('four', sum(bell(f, s, a) for f, s in ((392, 0), (523.25, .11), (659.25, .22))), .55)
 a = t(1.7); save('six', sum(bell(f, s, a) for f, s in ((392, 0), (523.25, .1), (659.25, .2), (783.99, .3), (1046.5, .42), (1318.5, .42))), .6)
-# A quiet campus afternoon: far voices, air and a few birds. The end fades into the start, so it loops.
+# A quiet campus afternoon: far voices, wind that comes and goes in the leaves, mynas, traffic on the ring road and a horn now and then. The end fades into the start, so it loops.
 def loop(x, s): n = int(s * R); k = np.linspace(0, 1, n); x[:n] = x[:n] * k + x[-n:] * (1 - k); return x[:-n]
 a = t(13); air = band(rng.normal(size=a.size), 90, 420) * .5 + sum(band(rng.normal(size=a.size), f, f * 1.4) * np.clip(np.sin(2 * np.pi * r * a + p), 0, 1) ** 2 * .35 for f, r, p in ((320, .31, 0), (560, .23, 2), (820, .41, 4)))
 for s in (1.2, 1.45, 4.8, 7.1, 7.3, 7.52, 10.6): n = np.clip(a - s, 0, .14); air += np.sin(2 * np.pi * (3100 * n + 4200 * n * n)) * np.sin(np.pi * n / .14) ** 2 * .35
+own = np.random.default_rng(9); gust = np.clip(np.sin(2 * np.pi * a / 13 - 1) * .5 + .3 * np.sin(2 * np.pi * a / 5.2) + .5, .1, 1.3); air += band(own.normal(size=a.size), 1400, 5200) * gust ** 2 * .5 + band(own.normal(size=a.size), 45, 110) * .5
+for s, f in ((2.6, 2300), (2.78, 2700), (2.95, 2200), (6.1, 1900), (6.24, 2500), (9.4, 2600), (9.55, 2100), (9.72, 2750)): n = np.clip(a - s, 0, .11); air += np.sin(2 * np.pi * (f * n + 260 / 40 * np.sin(2 * np.pi * 40 * n) / (2 * np.pi))) * np.sin(np.pi * n / .11) ** 2 * .16
+for s in (5.3, 5.62): n = np.clip(a - s, 0, .2); air += (np.sin(2 * np.pi * 415 * n) + .7 * np.sin(2 * np.pi * 523 * n)) * np.sin(np.pi * n / .2) ** .5 * .035
 save('campus', loop(air, 1), .3)
 # Menu music: hand drum and plucked string in D, 100 beats a minute, four bars twice.
 beat = .6; bars = 8; a = t(beat * 4 * bars); song = np.zeros(a.size)
@@ -72,3 +75,8 @@ def load(name):
 sides('wall', load('wall'), .75); sides('catch', load('catch'), .85)
 a = t(.9); save('rim', sum(g * np.sin(2 * np.pi * f * a) * np.exp(-a * d) for f, g, d in ((523, 1, 6), (1187, .6, 8), (1911, .4, 11), (2790, .25, 15))) + band(rng.normal(size=a.size), 800, 4000) * np.exp(-a * 120) * .8, .6)
 a = t(.12); save('step', band(rng.normal(size=a.size), 120, 900) * np.exp(-a * 70) + np.sin(2 * np.pi * 85 * a) * np.exp(-a * 60) * .7, .35)
+sides('step', load('step'), .35)
+own = np.random.default_rng(12); a = t(.75); links = np.zeros(a.size)       # wire netting: a soft thump, then the links shaking against the posts
+for s in own.exponential(.09, 70): i = int(s * R); n = min(500, a.size - i); links[i:i + n] += (np.sin(2 * np.pi * own.uniform(1700, 4600) * a[:n]) * np.exp(-a[:n] * 130) * own.uniform(.2, 1) * np.exp(-s * 5)) if n > 0 else 0
+save('fence', links + np.sin(2 * np.pi * 120 * a) * np.exp(-a * 28) * 1.2 + band(own.normal(size=a.size), 900, 3800) * np.exp(-a * 14) * .5, .6)
+a = t(.45); save('board', sum(g * np.sin(2 * np.pi * f * a) * np.exp(-a * d) for f, g, d in ((138, 1, 16), (297, .6, 24), (512, .3, 40))) + band(own.normal(size=a.size), 300, 2400) * np.exp(-a * 80) * .6, .8)

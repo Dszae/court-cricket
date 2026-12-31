@@ -10,15 +10,15 @@ export const still = o => { o.updateMatrix(); o.matrixAutoUpdate = false; return
 const color = v => new THREE.Color(v[0], v[1], v[2]);
 
 // One set of values for everything that is lit.
-const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, cloud: {value: null}};
+const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, soften: {value: 1.1}, cloud: {value: null}};
 const SHADOW = `
-uniform mat4 sunMatrix; uniform sampler2D sunDepth; uniform float sunSize;
+uniform mat4 sunMatrix; uniform sampler2D sunDepth; uniform float sunSize, soften;
 float under(vec2 at, float d) { return step(d, dot(texture2D(sunDepth, at).rgb, vec3(1., 1. / 255., 1. / 65025.))); }
 float patch4(vec2 at, float d) { vec2 t = at * sunSize - .5, f = fract(t); t = (floor(t) + .5) / sunSize; float e = 1. / sunSize; return mix(mix(under(t, d), under(t + vec2(e, 0.), d), f.x), mix(under(t + vec2(0., e), d), under(t + e, d), f.x), f.y); }
 float sunlit(vec3 p, vec3 n) {
   vec3 q = (sunMatrix * vec4(p + n * 180. / sunSize, 1.)).xyz * .5 + .5; vec2 edge = min(q.xy, 1. - q.xy); if (min(edge.x, edge.y) < .004 || q.z > .998) return 1.; float d = q.z - .0005;
 #ifdef SOFT
-  float e = 1.1 / sunSize; return .25 * (patch4(q.xy + vec2(-e, -e), d) + patch4(q.xy + vec2(e, -e), d) + patch4(q.xy + vec2(-e, e), d) + patch4(q.xy + vec2(e, e), d));
+  float e = soften / sunSize; return .25 * (patch4(q.xy + vec2(-e, -e), d) + patch4(q.xy + vec2(e, -e), d) + patch4(q.xy + vec2(-e, e), d) + patch4(q.xy + vec2(e, e), d));
 #else
   return patch4(q.xy, d);
 #endif
@@ -34,23 +34,40 @@ radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness 
 #endif`;
 const SUNLIGHT = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= inSun;');
 
-// Gives three's own materials the campus's shadows and, on Lambert ones, a shine. gloss: 0 to 1, or read from the model when it has the attribute.
-export function lit(m, {gloss = 0, model = false, cloth = false, soft = false} = {}) {
+// Gives three's own materials the campus's shadows and, on Lambert ones, a shine. gloss: 0 to 1.
+// packed: the normal map keeps slopes in red and green and roughness in blue. model: a body's relief picture. Its corners say what each spot is (see rig.js), and that sets how it takes the light.
+const ROUGH = 'kind < .5 ? .9 : kind < 1.5 ? .5 : kind < 2.5 ? .55 : kind < 3.5 ? .1 : kind < 4.5 ? .62 : clamp(1.02 - vGloss, .16, .95)';
+const BUMP = `
+#ifdef USE_NORMALMAP_TANGENTSPACE
+vec3 bump = vec3((cut.rg * 2. - 1.) * normalScale, 0.); bump.z = sqrt(max(1. - dot(bump.xy, bump.xy), .05)); normal = normalize(tbn * bump);
+#endif`;
+export function lit(m, {gloss = 0, model = null, packed = false, soft = false, fine = false} = {}) {
+  if (fine && model) m.alphaToCoverage = true;
   m.onBeforeCompile = s => {
-    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'sunColor', 'glow']) s.uniforms[k] = U[k];
-    s.vertexShader = `varying vec3 vSpot, vRest; varying float vGloss; ${model ? 'attribute float gloss;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvec4 spot = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nspot = instanceMatrix * spot;\n#endif\nvSpot = (modelMatrix * spot).xyz; vRest = position; vGloss = ${model ? 'gloss' : gloss.toFixed(2)};`);
-    let f = s.fragmentShader.replace('#include <lights_fragment_begin>', SUNLIGHT).replace('#include <lights_fragment_maps>', MIRROR);
-    if (model) f = f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb * vColor.rgb; diffuseColor.rgb *= 1. + 1.4 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));');       // kit colours are stored the way screens show them. Dark cloth is lifted when the sun is low, or navy turns black
-    if (cloth) f = f.replace('#include <normal_fragment_maps>', `if (vGloss < .1) {       // creases: a height over the resting body, turned into slopes on the screen
-      vec3 r = vRest * vec3(1., 1., 1.); float h = sin(r.y * 31. + sin(r.x * 17. + r.z * 13.) * 2.1 + r.x * 9.) * .0021 + sin(r.y * 13. - r.x * 23. + sin(r.z * 19. + r.y * 11.) * 1.6) * .0026 + sin((r.x + r.y) * 420.) * sin((r.x - r.y) * 420.) * .00006;
-      vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), c = cross(b, normal), e = cross(normal, a); float det = dot(a, c) * faceDirection; vec3 slope = sign(det) * (dFdx(h) * c + dFdy(h) * e); normal = normalize(abs(det) * normal - slope); }`);
-    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot, vRest; varying float vGloss; uniform vec3 sunColor; uniform float glow;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
+    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'soften', 'sunColor', 'glow']) s.uniforms[k] = U[k]; if (model) s.uniforms.relief = {value: model};
+    s.vertexShader = `varying vec3 vSpot; varying float vGloss; ${model ? 'attribute float gloss;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvec4 spot = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nspot = instanceMatrix * spot;\n#endif\nvSpot = (modelMatrix * spot).xyz; vGloss = ${model ? 'gloss' : gloss.toFixed(2)};`);
+    if (model) { s.uniforms.time = U.time; s.vertexShader = 'uniform float time;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nif (gloss < .002) transformed += normal * (sin(position.y * 31. + time * 5.3) * sin(position.x * 27. - time * 3.9 + position.z * 19.) + .5 * sin(position.y * 13. - time * 8.)) * .0024 * smoothstep(.85, 1.02, position.y) * (1. - smoothstep(1.3, 1.42, position.y));       // the loose lower half of a shirt stirs in the wind`); }
+    let f = s.fragmentShader.replace('#include <lights_fragment_begin>', SUNLIGHT + (model ? `
+      if (isSkin) { float nl = dot(normal, directionalLights[0].direction); reflectedLight.directDiffuse += directionalLights[0].color * inSun * max((nl + .3) / 1.3 * smoothstep(-.3, .1, nl) - max(nl, 0.), 0.) * vec3(.34, .1, .055) * diffuseColor.rgb; }       // light bleeds red through skin at the edge of shade` : '')).replace('#include <lights_fragment_maps>', MIRROR);
+    if (packed) f = f.replace('#include <roughnessmap_fragment>', 'vec3 cut = texture2D(normalMap, vNormalMapUv).rgb; float roughnessFactor = cut.b;').replace('#include <normal_fragment_maps>', BUMP);
+    if (model) f = f.replace('#include <color_fragment>', `
+      float kind = vGloss * 255.; bool isSkin = kind > .5 && kind < 1.5; vec4 cut = texture2D(relief, vMapUv);
+      if (kind > 1.5 && kind < 2.5) { diffuseColor.a = smoothstep(.22, .62, cut.b); if (diffuseColor.a < .3) discard; }
+      diffuseColor.rgb *= vColor.rgb * vColor.rgb;       // kit colours are stored the way screens show them
+      if (kind < .5) { float ink = clamp((1. - cut.b) * 2.55, 0., 1.), light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(diffuseColor.rgb, light > .35 ? vec3(.01, .03, .09) : vec3(.8), ink); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .88) + .006; }       // the number
+      diffuseColor.rgb *= 1. + 1.4 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));       // dark cloth is lifted when the sun is low, or navy turns black`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${ROUGH};`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (kind < .5) material.specularColor *= .3;       // cloth scatters light, it does not mirror it')
+      .replace('#include <normal_fragment_maps>', BUMP);
+    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot; varying float vGloss; uniform vec3 sunColor; uniform float glow; uniform sampler2D relief;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0 && !defined( STANDARD )
-      { vec3 v = normalize(vViewPosition), l = directionalLights[0].direction, h = normalize(v + l); float tight = mix(10., 130., vGloss), edge = pow(1. - max(dot(normal, v), 0.), 4.); outgoingLight += sunColor * inSun * max(dot(normal, l), 0.) * pow(max(dot(normal, h), 0.), tight) * vGloss * .8 + reflectedLight.indirectDiffuse * edge * (.35 + vGloss); }
+      { vec3 v = normalize(vViewPosition), l = directionalLights[0].direction, h = normalize(v + l); float shine = ${model ? `1. - (${ROUGH})` : 'vGloss'}, tight = mix(10., 130., shine), edge = pow(1. - max(dot(normal, v), 0.), 4.); outgoingLight += sunColor * inSun * max(dot(normal, l), 0.) * pow(max(dot(normal, h), 0.), tight) * shine * .8 + reflectedLight.indirectDiffuse * edge * (.35 + shine); }
+      #elif defined( STANDARD )
+      ${model ? 'if (kind < .5) outgoingLight += (reflectedLight.indirectDiffuse + .4 * reflectedLight.directDiffuse) * pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 3.) * .5;       // loose fibres catch light at the edge of cloth' : ''}
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `lit${gloss}${model}${cloth}${soft}`; return m;
+  m.customProgramCacheKey = () => `lit${gloss}${!!model}${packed}${soft}`; return m;
 }
 
 // Small repeating surfaces worked out in code. height: 0 to 1 at (u, v). tone holds colour and roughness, normalMap the slopes.
@@ -64,6 +81,14 @@ export function surface(N, height, {bump = 1, repeat = [1, 1], low = .7} = {}) {
   return {map, roughnessMap: map, normalMap};
 }
 
+// A grid of points turned into a surface. at(u, v): u goes round, v from one edge to the other. spread(u, v): its place in the picture.
+export function sheet(nu, nv, at, spread = (u, v) => [u, v]) {
+  const p = [], q = [], ix = [], W = nu + 1; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { p.push(...at(i / nu, j / nv)); q.push(...spread(i / nu, j / nv)); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * W + i; ix.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+const wave = v => Math.sin(v * Math.PI * 2);
+export const GRAIN = surface(64, (u, v) => .55 + .25 * wave(5 * u + .12 * wave(v)) + .2 * wave(13 * u + .2 * wave(2 * v)), {bump: .35, repeat: [3, 1], low: .8});       // wood, whose grain runs down the piece
+
 // The campus. Walls carry photo-scanned surfaces (tools/pack_scans.py), which only vary the paint underneath.
 // look: rough, bump, mean (the scan's average roughness), tile (scans for each unit of the model's own mapping), keep (how much of the scan shows), sway (moves in the wind), card (a leaf), glass, floor (the flat pictures).
 const LOOK = {plain: {rough: .72, scan: 'plaster', bump: .5, mean: .91, tile: 1.6, keep: .5}, plaster: {rough: .9, bump: 1, mean: .91, tile: .64}, brick: {rough: .85, bump: 1.3, mean: .8, tile: .36, dye: [.3, .105, .062]}, concrete: {rough: .85, bump: 1.2, mean: .52, tile: .82, keep: .5}, grass: {rough: .95, bump: 1, mean: .69, tile: .6, dim: .6}, stone: {rough: .88, bump: 1.3, mean: .83, tile: .82}, glass: {rough: .06, glass: true}, foliage: {rough: .8, sway: true, dim: .55}, leaf: {rough: .7, sway: true, card: true}};
@@ -71,14 +96,14 @@ function campus(kind, maps, quality, extra = {}) {
   const l = {...LOOK[kind], ...extra}, map = l.floor || maps[l.scan || kind], relief = maps[(l.scan || kind) + 'Relief'], m = new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: l.rough}), flags = {MAP: map, BUMP: quality.relief && l.bump && !l.floor, SWAY: l.sway, CARD: l.card, GLASS: l.glass, FLOOR: l.floor, NEAR: l.near, HOOPS: kind === 'plain' && !l.floor, SOFT: quality.soft, RICH: quality.relief};
   for (const k in flags) if (flags[k]) m.defines[k] = '';
   if (l.glass) m.envMapIntensity = 3;
-  const own = {map2: {value: map || null}, open: {value: l.open || null}, relief: {value: relief || null}};
+  const own = {map2: {value: map || null}, open: {value: l.open || maps.courtSky}, relief: {value: relief || null}};
   if (l.floor) for (const k of ['concrete', 'mat', 'grass']) { own[k] = {value: maps[k]}; own[k + 'Relief'] = {value: maps[k + 'Relief']}; }
   m.customProgramCacheKey = () => 'campus' + kind;
   m.onBeforeCompile = s => {
-    for (const k of ['sun', 'sunColor', 'horizon', 'glow', 'time', 'sunMatrix', 'sunDepth', 'sunSize']) s.uniforms[k] = U[k]; Object.assign(s.uniforms, own);
+    for (const k of ['sun', 'sunColor', 'horizon', 'glow', 'time', 'sunMatrix', 'sunDepth', 'sunSize', 'soften']) s.uniforms[k] = U[k]; Object.assign(s.uniforms, own);
     s.vertexShader = `
     #ifndef FLOOR
-    attribute vec4 paint;
+    attribute vec4 paint; attribute vec2 room; varying vec2 vRoom;
     #endif
     #ifdef HOOPS
     attribute float hoop; varying float vHoop;
@@ -89,7 +114,7 @@ function campus(kind, maps, quality, extra = {}) {
       #ifdef FLOOR
       vPaint = vec4(1.);
       #else
-      vPaint = paint;
+      vPaint = paint; vRoom = room;
       #endif
       #ifdef HOOPS
       vHoop = hoop;
@@ -105,6 +130,9 @@ function campus(kind, maps, quality, extra = {}) {
     #ifdef HOOPS
     varying float vHoop;
     #endif
+    #ifndef FLOOR
+    varying vec2 vRoom;
+    #endif
     uniform sampler2D map2, open, relief; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
     vec3 scan(vec3 t) { t *= 2.; return t * t; }
     #ifdef FLOOR
@@ -112,6 +140,9 @@ function campus(kind, maps, quality, extra = {}) {
     #endif
     ${SHADOW}\n` + s.fragmentShader.replace('#include <color_fragment>', `
       vec3 n = normalize(vNormal2), albedo = pow(vPaint.rgb, vec3(2.2)); float up = vPaint.a, rough = roughness, metal = metalness;
+      #if !defined(FLOOR) && !defined(SWAY)
+      up *= texture2D(open, vRoom).r;       // the corners' own value is 1 wherever the picture knows better
+      #endif
       #ifdef CARD
       vec4 leaf = texture2D(map2, vAt); if (leaf.a < .45) discard; albedo *= leaf.r * 2.1;
       #elif defined(FLOOR)
@@ -191,10 +222,14 @@ function heavens(disc) {
     void main() {
       vec3 d = normalize(vWay), c = heaven(d); float up = max(d.y, 0.), near = max(dot(d, sun), 0.);
       ${disc ? 'c += sunColor * smoothstep(.99955, .9998, dot(d, sun)) * 14.;' : ''}
-      vec2 at = d.xz / (up + .16) * .13 + vec2(time * .0011, time * .0004); float puff = texture2D(cloud, at).r * .62 + texture2D(cloud, at * 2.9 + .31).r * .38, thick = smoothstep(.47, .72, puff) * smoothstep(.015, .16, up), lee = texture2D(cloud, at + sun.xz * .012).r;
-      vec3 white = skyColor * 1.05 + sunColor * (.16 + .30 * clamp((puff - lee) * 4. + .5, 0., 1.) + .5 * pow(near, 10.)); c = mix(c, white, thick * .88);
-      float turn = atan(d.x, -d.z) / 6.2831853, back = .055 + .075 * texture2D(cloud, vec2(turn * 2., .13)).r + .02 * texture2D(cloud, vec2(turn * 9., .4)).r, front = .012 + .06 * texture2D(cloud, vec2(turn * 3., .63)).r + .012 * texture2D(cloud, vec2(turn * 14., .8)).r;       // the hills round the valley
-      vec3 haze = mix(horizon, zenith, .35); c = mix(c, haze * .82, smoothstep(.003, -.003, d.y - back)); c = mix(c, haze * vec3(.5, .6, .6), smoothstep(.003, -.003, d.y - front));
+      // Fair-weather cloud: large shapes, broken up by smaller ones, lit on the side that faces the sun and grey underneath.
+      vec2 at = d.xz / (up + .19) * .11 + vec2(time * .0011, time * .0004); float wide = texture2D(cloud, at).r, fine = texture2D(cloud, at * 3.7 + .31).r, wisp = texture2D(cloud, at * 11. + .77).r, puff = wide * .66 + fine * .25 + wisp * .09, thick = smoothstep(.5, .69, puff), toward = texture2D(cloud, at + sun.xz * .016).r * .66 + texture2D(cloud, (at + sun.xz * .016) * 3.7 + .31).r * .25 + wisp * .09;
+      float bright = clamp((puff - toward) * 5.5 + .55, 0., 1.), deep = smoothstep(.6, .8, puff); vec3 white = skyColor * mix(1.15, .72, deep) + sunColor * (.1 + .42 * bright * (1. - .45 * deep) + .7 * pow(near, 14.) * (1. - deep)); c = mix(c, mix(horizon, white, smoothstep(.02, .3, up)), thick * .93 * smoothstep(.02, .14, up));
+      // Hills round the valley, and on the north side the snow behind them.
+      float turn = atan(d.x, -d.z) / 6.2831853, back = .055 + .075 * texture2D(cloud, vec2(turn * 2., .13)).r + .02 * texture2D(cloud, vec2(turn * 9., .4)).r, front = .012 + .06 * texture2D(cloud, vec2(turn * 3., .63)).r + .012 * texture2D(cloud, vec2(turn * 14., .8)).r;
+      float crag = texture2D(cloud, vec2(turn * 13., .21)).r, snow = .085 + .085 * texture2D(cloud, vec2(turn * 6., .52)).r + .014 * crag; snow *= smoothstep(.35, .8, -d.z);
+      vec3 haze = mix(horizon, zenith, .35), ice = skyColor * 1.05 + sunColor * .28 * clamp(.45 + (texture2D(cloud, vec2(turn * 13. + .012, d.y * 3.)).r - crag) * 4., 0., 1.); c = mix(c, mix(horizon, ice, .25 + .6 * smoothstep(.11, .17, d.y)), smoothstep(.0015, -.0015, d.y - snow));
+      float wood = texture2D(cloud, vec2(turn * 40., d.y * 9.)).r; c = mix(c, haze * mix(vec3(.62, .72, .8), vec3(.7, .78, .8), wood), smoothstep(.002, -.002, d.y - back)); c = mix(c, haze * vec3(.42, .52, .46) * (.75 + .5 * wood), smoothstep(.002, -.002, d.y - front));
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -208,12 +243,13 @@ function slab([x0, x1, z0, z1], y, material) {
 
 export class Court {
   constructor(scene, {data, maps}, info, quality) {
-    const W = info.stride, buffer = data.court, floats = new THREE.InterleavedBuffer(new Float32Array(buffer, 0, info.points * W / 4), W / 4), signed = new THREE.InterleavedBuffer(new Int8Array(buffer, 0, info.points * W), W), bytes = new THREE.InterleavedBuffer(new Uint8Array(buffer, 0, info.points * W), W), g = new THREE.BufferGeometry(), [corners, order] = info.blockers, start = info.points * W;
+    const W = info.stride, buffer = data.court, many = info.points, g = new THREE.BufferGeometry(), [corners, order] = info.blockers, start = many * W, floats = new Float32Array(buffer, 0, start / 4), bytes = new Uint8Array(buffer, 0, start);
     for (const t of Object.values(maps)) t.anisotropy = quality.sharp;
-    g.setAttribute('position', new THREE.InterleavedBufferAttribute(floats, 3, 0)); g.setAttribute('uv', new THREE.InterleavedBufferAttribute(floats, 2, 3)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(signed, 3, 20, true)); g.setAttribute('paint', new THREE.InterleavedBufferAttribute(bytes, 4, 24, true)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
-    markHoops(floats, bytes, info); g.setAttribute('hoop', new THREE.InterleavedBufferAttribute(bytes, 1, 23, true));
+    // Each part goes to the graphics chip once, in a list of its own. The file as it is would be sent whole for every kind of number in it.
+    const part = (name, Kind, from, n, scaled) => { const all = new Kind(buffer, 0, start / Kind.BYTES_PER_ELEMENT), step = W / Kind.BYTES_PER_ELEMENT, out = new Kind(many * n); for (let i = 0; i < many; i++) for (let k = 0; k < n; k++) out[i * n + k] = all[i * step + from + k]; g.setAttribute(name, new THREE.BufferAttribute(out, n, scaled)); };
+    markHoops(floats, bytes, W, info); part('position', Float32Array, 0, 3); part('uv', Float32Array, 3, 2); part('normal', Int8Array, 20, 3, true); part('hoop', Uint8Array, 23, 1, true); part('paint', Uint8Array, 24, 4, true); part('room', Uint16Array, 14, 2, true); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
     U.cloud.value = maps.cloud; this.back = []; this.glass = [];
-    const materials = info.parts.map((p, i) => { g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
+    const materials = info.parts.map((p, i) => { if (p.kind === 'leaf') p = {...p, count: Math.floor(p.count / 6 * quality.leaves) * 6}; g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -20), 120); const all = still(new THREE.Mesh(g, materials)); all.receiveShadow = !!quality.soft; scene.add(all);
     const floor = slab(info.near, .002, campus('plain', maps, quality, {floor: maps.floor, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps, quality, {floor: maps.ground, open: maps.groundSky, rough: .95})));
     const sky = still(new THREE.Mesh(new THREE.SphereGeometry(170, 32, 20, 0, Math.PI * 2, 0, Math.PI * .54), heavens(true))); sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
@@ -234,9 +270,10 @@ export class Court {
     const sun = this.sun = new THREE.DirectionalLight(); sun.castShadow = true; sun.shadow.mapSize.setScalar(quality.shade); sun.shadow.normalBias = .02; sun.shadow.bias = -.0006; sun.shadow.camera.up.set(0, 0, -1); sun.target.position.set((this.near[0] + this.near[1]) / 2, 0, (this.near[2] + this.near[3]) / 2);
     this.open = new THREE.HemisphereLight(); scene.add(sun, sun.target, this.open); this.at(15);
   }
-  // Sets the hour. The campus's shadow picture follows at the next frame.
-  at(hour) {
-    if (this.hour === hour) return; this.hour = hour; const l = this.now = lightAt(hour), [sx, sy, sz] = l.shadow, [x0, x1, z0, z1] = this.near; U.sun.value.set(...l.sun); for (const k of ['sunColor', 'zenith', 'horizon', 'bounce']) U[k].value.copy(color(l[k])); U.skyColor.value.copy(color(l.sky)); U.glow.value = l.glow;
+  // Moves to an hour. The first call sets it at once; after that the sun travels there, quicker the further it has to go.
+  at(hour) { this.goal = hour; if (this.hour === undefined) this.set(hour); }
+  set(hour) {
+    this.hour = hour; const l = this.now = lightAt(hour), [sx, sy, sz] = l.shadow, [x0, x1, z0, z1] = this.near; U.sun.value.set(...l.sun); for (const k of ['sunColor', 'zenith', 'horizon', 'bounce']) U[k].value.copy(color(l[k])); U.skyColor.value.copy(color(l.sky)); U.glow.value = l.glow; U.soften.value = 1.1 + 1.7 * l.glow;
     this.sun.position.set(sx, sy, sz).multiplyScalar(40).add(this.sun.target.position); this.dome.background.copy(color(l.bounce)); this.sun.color.copy(color(l.sunColor)); this.sun.intensity = Math.PI; this.open.color.copy(color(l.sky)); this.open.groundColor.copy(color(l.bounce)); this.open.intensity = Math.PI; for (const m of this.tinted) { m.color.copy(color(l.sky.map((v, i) => v * .8 + l.sunColor[i] * .25))); if (m.userData.dye) m.color.multiply(m.userData.dye); }
     // The sun's shadow map is wrapped tightly round the court floor and the bodies standing on it.
     const c = this.sun.shadow.camera, box = new THREE.Box3(), p = new THREE.Vector3(); c.position.copy(this.sun.position); c.lookAt(this.sun.target.position); c.updateMatrixWorld(); for (const x of [x0, x1]) for (const y of [0, 2]) for (const z of [z0, z1]) box.expandByPoint(p.set(x, y, z).applyMatrix4(c.matrixWorldInverse));
@@ -245,20 +282,24 @@ export class Court {
   }
   // What has to be redrawn before the picture itself: nothing, unless the sun has moved.
   prepare(renderer, time) {
+    const step = Math.min(.05, Math.max(0, time - (this.clock ?? time))), left = this.goal - this.hour; this.clock = time;
+    if (left) { const go = Math.max(Math.abs(left) * 2.2, .12) * step; this.set(Math.abs(left) < .004 || go >= Math.abs(left) ? this.goal : this.hour + Math.sign(left) * go); }
     U.time.value = time % 3600; renderer.toneMappingExposure = this.now.exposure; if (!this.stale) return; this.stale = false;
     const tone = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; renderer.setRenderTarget(this.depth); renderer.setClearColor('#ffffff', 1); renderer.clear(); renderer.render(this.casters, this.eye); renderer.setRenderTarget(null); renderer.toneMapping = tone;
+    if (this.goal !== this.hour && this.env) return;       // reflections wait until the sun has arrived
     if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) return;       // an old phone goes without reflections
     const old = this.env; this.env = (this.baker ??= new THREE.PMREMGenerator(renderer)).fromScene(this.dome, 0, .1, 200); if (this.reflect) this.scene.environment = this.env.texture; for (const m of this.glass) m.envMap = this.env.texture; old?.dispose();
   }
   dispose() { this.depth.dispose(); this.env?.dispose(); this.baker?.dispose(); }
 }
 // Writes into a spare byte of each corner whether it belongs to a backboard (.5) or to a post or rim (1).
-function markHoops(floats, bytes, {walls, rims}) {
-  const boards = walls.filter(w => w.kind === 'board'), posts = walls.filter(w => w.kind === 'post'), P = floats.array, F = floats.stride, B = bytes.stride;
-  for (let i = 0; i < floats.count; i++) {
+function markHoops(P, bytes, B, {walls, rims}) {
+  const boards = walls.filter(w => w.kind === 'board'), posts = walls.filter(w => w.kind === 'post'), F = B / 4;
+  for (let i = 0; i < bytes.length / B; i++) {
     const x = P[i * F], y = P[i * F + 1], z = P[i * F + 2]; if (Math.abs(x) > 1.1 || y < .1 || y > 4.1) continue;
+    const post = posts.find(w => Math.hypot(x - (w.a[0] + w.b[0]) / 2, z - w.a[1]) < .2); if (post && Math.abs(bytes[i * B + 21] << 24 >> 24) < 60) { const nx = x - (post.a[0] + post.b[0]) / 2, nz = z - post.a[1], l = Math.hypot(nx, nz) || 1; bytes[i * B + 20] = nx / l * 127; bytes[i * B + 22] = nz / l * 127; }       // the pole is a pipe, not eight flat sides
     const flat = boards.some(b => Math.abs(z - b.a[1]) < .12 && y > b.bottom - .1), k = boards.findIndex((b, n) => z > Math.min(b.a[1], posts[n].a[1], rims[n].at[2]) - .35 && z < Math.max(b.a[1], posts[n].a[1], rims[n].at[2]) + .35);
-    if (k < 0) continue; const net = y < rims[k].at[1] - .05 && Math.hypot(x - rims[k].at[0], z - rims[k].at[2]) < rims[k].r + .04; bytes.array[i * B + 23] = net ? 0 : flat ? 128 : 255;
+    if (k < 0) continue; const net = y < rims[k].at[1] - .05 && Math.hypot(x - rims[k].at[0], z - rims[k].at[2]) < rims[k].r + .04; bytes[i * B + 23] = net ? 0 : flat ? 128 : 255;
   }
 }
 
@@ -285,7 +326,8 @@ export class Contact {
 // Both sets of stumps and bails, in two draws.
 export class Wickets {
   constructor(scene) {
-    const wood = lit(new THREE.MeshLambertMaterial({color: '#e2bd7c'}), {gloss: .35}); this.stumps = new THREE.InstancedMesh(new THREE.CylinderGeometry(.018, .018, STUMPS.height, 8), wood, 6); this.bails = new THREE.InstancedMesh(new THREE.CylinderGeometry(.009, .009, .1, 6), wood, 4); this.parts = [];
+    const wood = lit(new THREE.MeshStandardMaterial({color: '#dcb67e', roughness: .5, map: GRAIN.map, normalMap: GRAIN.normalMap})), turned = (points, n) => new THREE.LatheGeometry(points.map(p => new THREE.Vector2(...p)), n), h = STUMPS.height / 2;       // varnished ash, turned on a lathe
+    this.stumps = new THREE.InstancedMesh(turned([[0, -h], [.012, -h], [.0172, -h + .03], [.0178, -.1], [.0178, h - .115], [.0162, h - .11], [.0162, h - .104], [.0178, h - .099], [.0178, h - .085], [.0162, h - .08], [.0162, h - .074], [.0178, h - .069], [.0176, h - .016], [.0155, h - .005], [.011, h - .001], [.0065, h - .004], [0, h - .005]], 18), wood, 6); this.bails = new THREE.InstancedMesh(turned([[0, -.055], [.0036, -.054], [.0042, -.036], [.0068, -.034], [.0076, -.024], [.0058, -.013], [.0082, 0], [.0058, .013], [.0076, .024], [.0068, .034], [.0042, .036], [.0036, .054], [0, .055]], 10), wood, 4); this.parts = [];
     for (const [end, z] of [0, -COURT.pitch].entries()) { for (const x of [-1, 0, 1]) this.parts.push({mesh: this.stumps, i: end * 3 + x + 1, home: [x * .096, STUMPS.height / 2, z], lie: 0, end}); for (const x of [-.5, .5]) this.parts.push({mesh: this.bails, i: end * 2 + x + .5, home: [x * .096, STUMPS.height + .009, z], lie: Math.PI / 2, end}); }
     this.o = new THREE.Object3D(); for (const m of [this.stumps, this.bails]) { m.frustumCulled = false; scene.add(live(m)); } this.reset();
   }
@@ -296,14 +338,18 @@ export class Wickets {
 }
 
 const TRAIL = 12, DUST = 24, LAST = .75;       // LAST: how long dust hangs, in seconds
-const LEATHER = surface(64, (u, v) => { const a = u * Math.PI * 2, b = v * Math.PI * 2; return .5 + .2 * Math.sin(a * 9 + 2 * Math.sin(b * 5)) * Math.sin(b * 8 + 2 * Math.sin(a * 4)) + .16 * Math.sin(a * 3 + b * 2) * Math.sin(b * 3 - a); }, {bump: .9, repeat: [3, 2], low: .72});
+// A leather ball with a raised seam round its middle. The threads and creases are in the picture (tools/make_gear.py).
+function ballShape() {
+  const g = sheet(44, 28, (u, v) => { const t = (v - .5) * 2, tilt = -(t * .55 + t * t * t * .45) * Math.PI / 2, up = Math.abs(tilt) * BALL.radius * 1000, r = BALL.radius + (up < 9 ? .0007 * (1 - up / 9) ** .5 - .0004 * Math.exp(-up * up) : 0), a = u * Math.PI * 2; return [Math.sin(a) * Math.cos(tilt) * r, Math.sin(tilt) * r, Math.cos(a) * Math.cos(tilt) * r]; }, (u, v) => { const t = (v - .5) * 2; return [u, .5 + (t * .55 + t * t * t * .45) / 2]; });
+  const n = g.attributes.normal, p = g.attributes.position; for (let i = 0; i < p.count; i++) { const l = Math.hypot(p.getX(i), p.getY(i), p.getZ(i)); n.setXYZ(i, p.getX(i) / l, p.getY(i) / l, p.getZ(i) / l); } return g;
+}
 export class Ball {
-  constructor(scene) {
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.radius, 16, 12), lit(new THREE.MeshStandardMaterial({color: '#c4191f', emissive: '#2a0204', roughness: .42, ...LEATHER}))); this.mesh.add(new THREE.Mesh(new THREE.TorusGeometry(BALL.radius, .0028, 4, 22), lit(new THREE.MeshStandardMaterial({color: '#f3ead2', roughness: .85})))); scene.add(live(this.mesh));
-    this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(BALL.radius * .8, 6, 5), new THREE.MeshBasicMaterial({color: '#ffe3c0', transparent: true, opacity: .2, depthWrite: false}), TRAIL); this.trail.frustumCulled = false; scene.add(this.trail); this.path = new Float32Array(TRAIL * 3); this.m = new THREE.Matrix4(); this.turn = new THREE.Quaternion(); this.axis = new THREE.Vector3();
+  constructor(scene, maps) {
+    this.mesh = new THREE.Mesh(ballShape(), lit(new THREE.MeshStandardMaterial({map: maps.ball, normalMap: maps.ballRelief, normalScale: new THREE.Vector2(1, -1)}), {packed: true})); scene.add(live(this.mesh));
+    this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(BALL.radius * .8, 6, 5), new THREE.MeshBasicMaterial({color: '#ffe3c0', transparent: true, opacity: .11, depthWrite: false}), TRAIL); this.trail.frustumCulled = false; scene.add(this.trail); this.path = new Float32Array(TRAIL * 3); this.m = new THREE.Matrix4(); this.turn = new THREE.Quaternion(); this.axis = new THREE.Vector3();
     const g = new THREE.BufferGeometry(); this.dust = new Float32Array(DUST * 3); this.fly = new Float32Array(DUST * 3); g.setAttribute('position', new THREE.BufferAttribute(this.dust, 3)); this.puffs = new THREE.Points(g, new THREE.PointsMaterial({map: softSpot(), size: .07, transparent: true, opacity: 0, depthWrite: false})); this.puffs.frustumCulled = false; this.puffs.visible = false; this.puffs.material.userData.dye = new THREE.Color('#d9c3a0'); scene.add(this.puffs);
   }
-  clear() { this.n = 0; this.trail.count = 0; }
+  clear() { this.n = 0; this.trail.count = 0; this.mesh.rotation.set(0, .5, Math.PI / 2 - .2); }       // held with the seam upright
   // Dust off the ground: low and wide, more of it when the ball lands harder.
   puff(at, force) {
     const hard = Math.min(1, force / 7); for (let i = 0; i < DUST; i++) { const a = i * 2.4, s = (.35 + i % 5 * .2) * hard; this.dust.set([at[0], at[1] - BALL.radius + .03, at[2]], i * 3); this.fly.set([Math.cos(a) * s, (.25 + i % 4 * .22) * hard, Math.sin(a) * s], i * 3); }

@@ -69,14 +69,15 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 - `src/rig.js` and `src/people.js`: skeletons, batting strokes, bowling action, fielding, umpire.
 - `src/scene.js`, `src/camera.js`, `src/match.js`, `src/stage.js`: what is drawn, from where, the flow from ball to ball, and the frame loop.
 - `src/ui/` and `App.js`: screens, scoreboard, touch. `src/sound.js`: audio.
-- `tools/`: rebuilds the court, players and sounds. `node tools/sweep.mjs expert` prints what happens at each timing error, and `node tools/simulate.mjs expert 100` plays matches between two computer sides.
+- `tools/`: rebuilds the court, players, gear and sounds. `docs/MODELS.md` says what a new player or campus model has to look like. `node tools/sweep.mjs expert` prints what happens at each timing error, and `node tools/simulate.mjs expert 100` plays matches between two computer sides.
 
 ### Keeping it fast on phones
 
-- Sky light in corners and under roofs is ray traced once by `tools/export_court.py` and stored with the court. Walls and floor use photo scans, packed by `tools/pack_scans.py`. The sun's shadow picture of the campus is redrawn only when the hour changes, and so is the sky used for reflections. Players, bat and ball have a shadow map of their own that covers just the court.
-- High and Ultra add a faint glow (`src/glow.js`). It stays off on Low and Medium, where phones need the time for the game.
+- Sky light in corners and under roofs is ray traced once by `tools/export_court.py` and stored as a picture, `court-sky.jpg`. Walls and floor use photo scans, packed by `tools/pack_scans.py`. The sun's shadow picture of the campus is redrawn only while the hour changes, and the sky used for reflections once it has. Players, bat and ball have a shadow map of their own that covers just the court.
+- High and Ultra add a faint glow and, in replays and close-ups, a soft background (`src/glow.js`). Both stay off on Low and Medium, where phones need the time for the game.
+- Low and Medium draw the players with half the triangles, and Low draws 40% of the leaves.
 - The picture is drawn small and stretched to the screen: 540 pixels across on Low, 720 on Medium, 1080 on High, 1440 on Ultra. Auto starts at Medium and drops to Low when the menu runs under 45 frames a second.
-- Every fielder shares one body, and stumps and foot shadows are drawn as instances. A full match takes about 60 draw calls and 185,000 triangles on Medium, shadows included.
+- Every fielder shares one body, and stumps and foot shadows are drawn as instances. The busiest frame of a full match has 76 draw calls and 239,000 triangles on Medium, 90 and 380,000 on Ultra, shadows included.
 - Bones live in flat arrays, and vectors come from a fixed ring.
 - Settings has a frame rate display.
 

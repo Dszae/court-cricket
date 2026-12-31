@@ -75,3 +75,11 @@ test('feet and hands land where they are sent, and the batter stands on the floo
 test('the shadow under the ball grows and fades with height', () => {
   const at = [.036, .5, 2, 8].map(ballShadow); for (let i = 1; i < at.length; i++) assert.ok(at[i].size > at[i - 1].size && at[i].dark < at[i - 1].dark && at[i].dark > 0);
 });
+test('the sun travels to a new hour instead of jumping, and gets there', () => {
+  const {court} = open(3, () => {}), from = court.hour; court.at(7.6); court.prepare(renderer, 1); let was = court.hour, most = 0; assert.ok(Math.abs(was - from) < .5);
+  for (let t = 1; t < 8; t += 1 / 60) { court.prepare(renderer, t); most = Math.max(most, Math.abs(court.hour - was)); was = court.hour; } assert.equal(court.hour, 7.6); assert.ok(most < .5, `jumped ${most} hours in a frame`);
+});
+test('sixes, fours and broken stumps each get their own camera', () => {
+  const seen = new Set(), watch = {each: m => { if (m.phase === 'result') for (let i = 0; i < 12; i++) m.update(1 / 30); seen.add(m.view.scene); assert.ok([m.view.eye.x, m.view.eye.y, m.view.eye.z, m.view.camera.fov].every(Number.isFinite)); }};
+  for (const [seed, late] of [[7, 0], [8, .03], [9, .4]]) play({mode: 'time', level: 'beginner'}, {seed, late, ...watch, limit: 6000}); for (const s of ['six', 'rope', 'wicket']) assert.ok(seen.has(s), `never saw ${s}, only ${[...seen]}`);
+});

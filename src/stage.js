@@ -24,7 +24,7 @@ export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
   const open = useCallback(async gl => {
     try {
       const assets = await loadAll(p => calls.current.onPart?.(p)); if (!alive.current) return;
-      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d), {...QUALITY[quality], ...(Platform.OS !== 'web' && {msaa: 0})}); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
+      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d), {...QUALITY[quality], ...(Platform.OS !== 'web' && {msaa: 0, lens: false})}); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
       let w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, last = 0, frames = 0, time = 0, work = 0; m.size(w, h);
       const frame = now => {
         if (!alive.current) { m.dispose(); renderer.dispose(); return; }
