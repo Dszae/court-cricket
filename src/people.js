@@ -1,19 +1,21 @@
 // The batter, the bowler and the umpire. Poses are solved from where bat, hands and feet must be; running and resting are motion capture.
 import * as THREE from 'three';
-import {lit} from './scene.js';
+import {lit, surface} from './scene.js';
 import {Rig, V, clamp, lerp, ease, plus, mix, cross, dot, far, unit, spin, axes, blend, track, mul, about, SIDES} from './rig.js';
 import {batAt, RELEASE, LIFT} from './physics.js';
 import {SWING} from './config.js';
 
 const HALF = Math.PI / 2;
 
+const wave = v => Math.sin(v * Math.PI * 2);
+const GRAIN = surface(64, (u, v) => .55 + .25 * wave(5 * u + .12 * wave(v)) + .2 * wave(13 * u + .2 * wave(2 * v)), {bump: .35, repeat: [9, 1.6], low: .78}), RUBBER = surface(32, (u, v) => .5 + .5 * wave(2 * v + u), {bump: 1.2, repeat: [1, 9]});       // willow, whose grain runs down the blade, and a ribbed grip
 // A flat front face, a ridge behind, a splice and a rubber grip. The origin is between the two hands and the blade hangs down -y.
 export function makeBat() {
-  const bat = new THREE.Group(), s = new THREE.Shape([[-.054, .012], [.054, .012], [.054, -.006], [.012, -.042], [-.012, -.042], [-.054, -.006]].map(p => new THREE.Vector2(...p))), wood = lit(new THREE.MeshLambertMaterial({color: '#e0bf84'}), {gloss: .4});
+  const bat = new THREE.Group(), s = new THREE.Shape([[-.054, .012], [.054, .012], [.054, -.006], [.012, -.042], [-.012, -.042], [-.054, -.006]].map(p => new THREE.Vector2(...p))), wood = lit(new THREE.MeshStandardMaterial({color: '#e0bf84', roughness: .55, ...GRAIN}));
   const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(s, {depth: .56, bevelEnabled: true, bevelSize: .004, bevelThickness: .006, bevelSegments: 2, steps: 1}), wood); blade.rotation.x = HALF; blade.position.y = -.16;
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(.016, .03, .06, 10), wood); neck.position.y = -.14;
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(.0175, .0165, .27, 10), lit(new THREE.MeshLambertMaterial({color: '#1b1d22'}), {gloss: .1})); grip.position.y = .025;
-  const box = (w, h, d, y, z, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lit(new THREE.MeshLambertMaterial({color}), {gloss: .4})); m.position.set(0, y, z); return m; };
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(.0175, .0165, .27, 10), lit(new THREE.MeshStandardMaterial({color: '#1b1d22', roughness: .9, ...RUBBER}))); grip.position.y = .025;
+  const box = (w, h, d, y, z, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lit(new THREE.MeshStandardMaterial({color, roughness: .4}))); m.position.set(0, y, z); return m; };
   const label = box(.072, .2, .002, -.32, .0175, '#b3202a'), band = box(.076, .028, .003, -.3, .018, '#f4f1e4'); bat.add(blade, neck, grip, label, band); bat.paint = c => { wood.color.set(c.wood); grip.material.color.set(c.grip); label.material.color.set(c.label); band.material.color.set(c.band); }; return bat;
 }
 

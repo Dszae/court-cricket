@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {Match, LETGO, judgeRelease} from '../src/match.js';
+import {ballShadow} from '../src/scene.js';
 import {seeded} from '../src/brain.js';
 import {mySide, rival} from '../src/cup.js';
-import {QUALITY, SWING} from '../src/config.js';
+import {FREEZE, QUALITY, SWING} from '../src/config.js';
 import {file, json} from './help.mjs';
 
 const buffer = f => { const b = readFileSync(file(f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, bodies = ['batter', 'bowler', 'umpire'];
 const info = {court: json('assets/court/court.json'), ...Object.fromEntries(bodies.map(b => [b, json(`assets/players/${b}.json`)]))}, data = {court: buffer('assets/court/court.bin'), ...Object.fromEntries(bodies.map(b => [b, buffer(`assets/players/${b}.bin`)]))};
-const maps = new Proxy({}, {get: (o, k) => o[k] ??= new THREE.Texture(), ownKeys: () => []}), renderer = {clear() {}, render() {}, setRenderTarget() {}, setClearColor() {}};
+const maps = new Proxy({}, {get: (o, k) => o[k] ??= new THREE.Texture(), ownKeys: () => []}), renderer = {shadowMap: {}, info: {reset() {}}, extensions: {has: () => false}, clear() {}, render() {}, setRenderTarget() {}, setClearColor() {}};
 const open = (seed, tell) => new Match(renderer, {data, maps}, info, tell, QUALITY.low, seeded(seed));
 // Plays like a fair player would until the game is over. Returns everything the match told the app.
 function play(options, {seed = 7, late = 0, each = () => {}, setup = () => {}, limit = 40000} = {}) {
@@ -47,6 +48,12 @@ test('a replay shows exactly the ball that was played', () => {
   }
   assert.ok(again.length >= 2, `${again.length} replays`); assert.deepEqual(again, live.slice(0, again.length));
 });
+test('a hard clean hit holds the ball on the bat for a moment, and a defended one does not', () => {
+  const hit = shot => { let e; const m = open(9, (kind, d) => { if (kind === 'bat' && m.phase === 'ball') e ??= d; }); m.start({mode: 'practice', level: 'beginner'}); for (let i = 0; !e && i < 2000; i++) { const d = m.delivery; if (m.phase === 'ball' && d.swungAt === null && d.time >= d.ideal.t - SWING.lead) m.swing(shot); m.update(1 / 60); } return {m, e}; };
+  const {m, e} = hit({aim: 0, loft: true, power: 1}), from = m.delivery.time; assert.ok(e.force > FREEZE.force && e.middle > FREEZE.middle); assert.ok(from - m.delivery.hitAt < .01, 'stopped at the bat');
+  for (let i = 0; i < 4; i++) m.update(1 / 60); assert.ok(m.delivery.time - from < .02, 'held'); for (let i = 0; i < 4; i++) m.update(1 / 60); assert.ok(m.delivery.time - from > .04, 'let go'); assert.equal(m.still, 0);
+  assert.equal(hit({defend: true}).m.still, 0);
+});
 test('letting go late is a no-ball, and a clean release is the most accurate', () => { assert.equal(judgeRelease(LETGO + .09).noball, true); assert.equal(judgeRelease(LETGO + .05).noball, false); assert.ok(judgeRelease(LETGO).wild < judgeRelease(LETGO - .05).wild && judgeRelease(LETGO - .05).wild < judgeRelease(LETGO - .3).wild); assert.ok(judgeRelease(null).wild > 2); });
 
 test('a solo game after a full match carries nothing over from it', () => {
@@ -63,4 +70,8 @@ test('feet and hands land where they are sent, and the batter stands on the floo
   }
   m.start({mode: 'six', level: 'beginner'}); while (m.phase !== 'ready' || m.clock < -1) m.update(1 / 60);
   for (const side of ['LeftFoot', 'RightFoot']) assert.ok(Math.abs(m.batter.rig.at(side)[1] - m.batter.rig.ankle) < .01, side);
+});
+
+test('the shadow under the ball grows and fades with height', () => {
+  const at = [.036, .5, 2, 8].map(ballShadow); for (let i = 1; i < at.length; i++) assert.ok(at[i].size > at[i - 1].size && at[i].dark < at[i - 1].dark && at[i].dark > 0);
 });

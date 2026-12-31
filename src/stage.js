@@ -15,6 +15,7 @@ function makeRenderer(gl) {
   renderer.setPixelRatio(1); renderer.setSize(w, h, false); return renderer;
 }
 
+// The match's msaa is for the glow's own picture, which expo-gl can't smooth on phones; glow.js does it another way there.
 // Give it a new key to change quality. The picture is drawn small and stretched to the screen, which is where most of the speed comes from.
 export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
   const {width, height} = useWindowDimensions(), alive = useRef(true), calls = useRef({}); useEffect(() => { calls.current = {onReady, onPart, onError, onTell, onSpeed}; });
@@ -23,13 +24,13 @@ export function Stage({quality, onReady, onPart, onError, onTell, onSpeed}) {
   const open = useCallback(async gl => {
     try {
       const assets = await loadAll(p => calls.current.onPart?.(p)); if (!alive.current) return;
-      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d), QUALITY[quality]); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
-      let w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, last = 0, frames = 0, time = 0, work = 0; m.view.size(w, h);
+      const renderer = makeRenderer(gl), m = new Match(renderer, assets, info, (kind, d) => calls.current.onTell(kind, d), {...QUALITY[quality], ...(Platform.OS !== 'web' && {msaa: 0})}); m.gl = gl; if (Platform.OS === 'web') globalThis.match = m;
+      let w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, last = 0, frames = 0, time = 0, work = 0; m.size(w, h);
       const frame = now => {
-        if (!alive.current) { m.court.dispose(); renderer.dispose(); return; }
+        if (!alive.current) { m.dispose(); renderer.dispose(); return; }
         requestAnimationFrame(frame); const dt = last ? (now - last) / 1000 : 1 / 60; last = now; if (m.hold || m.idle) return;
         if (Platform.OS !== 'web') gl.getError();       // waits for the last picture. expo-gl queues without limit, so a slow phone would fall seconds behind the finger
-        if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) { w = gl.drawingBufferWidth; h = gl.drawingBufferHeight; renderer.setSize(w, h, false); m.view.size(w, h); }
+        if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) { w = gl.drawingBufferWidth; h = gl.drawingBufferHeight; renderer.setSize(w, h, false); m.size(w, h); }
         const from = performance.now(); m.update(dt); gl.endFrameEXP(); work += performance.now() - from;
         if (dt < .5) { frames++; time += dt; } if (time > 1.5) { calls.current.onSpeed?.({fps: frames / time, work: work / frames, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles}); frames = time = work = 0; }
       };

@@ -73,9 +73,10 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 
 ### Keeping it fast on phones
 
-- Sky light in corners and under roofs is ray traced once by `tools/export_court.py` and stored with the court. The sun's shadow picture of the campus is redrawn only when the hour changes.
+- Sky light in corners and under roofs is ray traced once by `tools/export_court.py` and stored with the court. The sun's shadow picture of the campus is redrawn only when the hour changes, and so is the sky used for reflections. Players, bat and ball have a shadow map of their own that covers just the court.
+- High and Ultra add a faint glow (`src/glow.js`). It stays off on Low and Medium, where phones need the time for the game.
 - The picture is drawn small and stretched to the screen: 540 pixels across on Low, 720 on Medium, 1080 on High, 1440 on Ultra. Auto starts at Medium and drops to Low when the menu runs under 45 frames a second.
-- Every fielder shares one body, and stumps and foot shadows are drawn as instances. A full match stays under 50 draw calls and about 145,000 triangles, shadows included.
+- Every fielder shares one body, and stumps and foot shadows are drawn as instances. A full match takes about 60 draw calls and 185,000 triangles on Medium, shadows included.
 - Bones live in flat arrays, and vectors come from a fixed ring.
 - Settings has a frame rate display.
 

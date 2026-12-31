@@ -7,12 +7,13 @@ import {makeFielder} from './fielder.js';
 import {makeTeam, RUNWAY} from './team.js';
 import {seeded, daring, chooseShot, chooseBowler, chooseBall} from './brain.js';
 import {Court, Wickets, Ball, Contact, live} from './scene.js';
+import {openGlow} from './glow.js';
 import {Director, TOUR_TIME} from './camera.js';
 import {newSolo, tally, tick, judgeTiming, chaseTarget, MODES} from './scoring.js';
 import {RULES, newMatch, current, replace, changeBowler, canBowl, apply, advance} from './rules.js';
 import {TIMES, later} from './light.js';
 import {KITS, BATS, SKINS} from './career.js';
-import {LEVELS, TIMING, QUALITY, STYLES, DELIVERIES} from './config.js';
+import {LEVELS, FREEZE, TIMING, QUALITY, STYLES, DELIVERIES} from './config.js';
 
 const REST = {6: 2.3, 4: 1.9}, TONES = [SKINS.a.tint, SKINS.b.tint, SKINS.c.tint], NEAR = [-.56, -1.0];
 const turnTo = (from, to, most) => from + clamp((to - from + 9.4248) % 6.2832 - 3.1416, -most, most), tone = name => TONES[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 3];
@@ -27,13 +28,13 @@ export class Match {
   // tell(kind, detail) reports sounds and results.
   constructor(renderer, assets, info, tell, quality = QUALITY.medium, random = Math.random) {
     this.renderer = renderer; this.tell = tell; this.random = random; this.now = 0; this.clock = -9; this.world = makeWorld(info.court); this.replays = true; this.practice = {type: null}; this.light = 'afternoon'; this.manual = false; this.me = {kit: 'campus', bat: 'classic', skin: 'a'};
-    renderer.toneMapping = THREE.CustomToneMapping; const scene = this.scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; this.court = new Court(scene, assets, info.court, quality); this.view = new Director();
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false; const scene = this.scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; this.court = new Court(scene, assets, info.court, quality); this.view = new Director(); this.glow = openGlow(renderer, scene, this.view.camera, quality);
     const man = (Kind, body, options) => { const m = new Kind(info[body], assets.data[body], assets.maps[body], quality, options); m.body = body; m.yaw = 0; scene.add(live(m.rig.mesh)); return m; };
     this.batter = man(Batter, 'batter'); this.runner = man(Batter, 'batter'); scene.add(live(this.batter.bat), live(this.runner.bat));
     this.bowler = man(Bowler, 'bowler'); this.men = [this.bowler, man(Bowler, 'batter', {dress: gear}), man(Bowler, 'bowler', {like: this.bowler.rig}), man(Bowler, 'umpire'), man(Bowler, 'bowler', {like: this.bowler.rig})]; this.umpire = man(Umpire, 'umpire');
     // Only the bowler's file has running and cheering in it. All bodies share one skeleton, so the others borrow them.
     for (const m of [this.batter, this.runner, ...this.men]) if (!m.rig.clips.run) m.rig.clips = {...this.bowler.rig.clips, idle: m.rig.clips.idle};
-    this.wickets = new Wickets(scene); this.ball = new Ball(scene); this.contact = new Contact(scene, 20);
+    this.wickets = new Wickets(scene); this.ball = new Ball(scene); this.court.tinted.push(this.ball.puffs.material); this.contact = new Contact(scene, 20);
     this.mark = new THREE.Mesh(new THREE.RingGeometry(.13, .2, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: '#f2c230', transparent: true, opacity: .9, depthWrite: false})); this.mark.renderOrder = 2; scene.add(this.mark); this.ray = new THREE.Raycaster();
     renderer.autoClear = true; this.phase = 'menu'; this.innings = newSolo(); this.kind = 'solo'; this.standBy(); this.clothe();
   }
@@ -51,7 +52,7 @@ export class Match {
 
   lit(light) { this.light = light; if (this.phase === 'menu') this.standBy(); }
   standBy() {
-    this.delivery = this.fielder = null; this.sign = this.star = null; this.done = this.now; this.wickets.reset(); this.ball.clear(); this.slow = 1; this.fell = false; this.stepped = false; this.paces = 0; this.act = 0; for (const m of [this.batter, this.runner, ...this.men]) { m.state = null; m.last = null; }
+    this.delivery = this.fielder = null; this.sign = this.star = null; this.done = this.now; this.wickets.reset(); this.ball.clear(); this.slow = 1; this.still = 0; this.fell = false; this.stepped = false; this.paces = 0; this.act = 0; for (const m of [this.batter, this.runner, ...this.men]) { m.state = null; m.last = null; }
     const all = this.kind === 'match' && this.phase !== 'menu'; for (const [i, m] of this.men.entries()) if (i) m.rig.mesh.visible = all; this.runner.rig.mesh.visible = this.runner.bat.visible = all; this.mark.visible = false;
     const balls = this.kind === 'match' ? this.game.innings.reduce((s, i) => s + i.balls, 0) : this.innings.balls; this.court.at(this.light === 'moving' ? later(TIMES.afternoon[1], balls) : (TIMES[this.light] || TIMES.afternoon)[1]);
   }
@@ -118,11 +119,12 @@ export class Match {
       else if (t.pick && d.swungAt === null && d.time >= t.pick.at) { this.do({kind: 'swing', shot: t.pick.shot, at: t.pick.at}); this.tell('swing'); t.pick = null; }
       for (const e of d.step(part)) this.react(e); if (this.delivery !== d) return;
       if (d.broken && !this.fell) { this.fell = true; this.wickets.break(d.ball.p[0]); this.broke = {at: d.time, end: 'near'}; this.tell('stumps'); }
+      if (this.still && !again) break;       // the rest of this frame is dropped, so the ball is held on the bat and not past it
     }
   }
   update(dt) {
     dt = Math.min(dt, .05); this.now += dt; const d0 = this.delivery, h = d0?.hit, flight = this.phase === 'ball' && h && h.carry > 23 && h.rise > .2 && !d0.touched ? d0.time - d0.hitAt : 0;       // a likely six is slowed for a moment in the air
-    this.slow += ((this.phase === 'replay' ? this.pace : flight > .3 && flight < 1.1 ? .5 : 1) - this.slow) * Math.min(1, dt * 6); const play = dt * this.slow; let step = play;
+    this.slow += ((this.phase === 'replay' ? this.pace : flight > .3 && flight < 1.1 ? .5 : 1) - this.slow) * Math.min(1, dt * 6); const play = dt * this.slow * (this.still ? FREEZE.pace : 1); let step = play; this.still = Math.max(0, this.still - dt);
     if (this.phase === 'ready' || this.phase === 'ball' || this.phase === 'result' || this.phase === 'replay') this.clock += play;
     if (this.mode === 'time' && this.kind === 'solo' && ['ready', 'ball', 'result'].includes(this.phase)) { const was = Math.ceil(this.innings.seconds); this.innings = tick(this.innings, dt, this.phase === 'ball'); if (Math.ceil(this.innings.seconds) !== was) this.score(); if (this.innings.over && this.phase === 'ready') return this.finish(); }
     if (this.phase === 'ready' && this.clock >= 0) {
@@ -148,7 +150,7 @@ export class Match {
     const d = this.delivery, again = this.phase === 'replay', x = d.ball.p[0], away = Math.hypot(d.ball.p[0], d.ball.p[2] - 3);
     if (e.kind === 'ground') { if (e.force > 2.5 && e.at) this.ball.puff(e.at, e.force); if (e.force > 1) this.tell('bounce', {...e, x, away}); }
     else if (e.kind === 'wall') this.tell(e.what === 'rim' ? 'rim' : 'wall', {...e, x, away});
-    else if (e.kind === 'bat') { this.tell(e.edged ? 'edge' : 'bat', e); if (!again) this.view.bump(e.force / 45); }
+    else if (e.kind === 'bat') { this.tell(e.edged ? 'edge' : 'bat', e); if (!again) { this.view.bump(e.force / 45); if (!e.edged && e.force > FREEZE.force && e.middle > FREEZE.middle) this.still = FREEZE.time; } }
     else if (e.kind === 'body') this.tell('body', e); else if (e.kind === 'throw') this.tell('throw', {x, away}); else if (e.kind === 'gather') this.tell('catch', {x, away, soft: !d.caught}); else if (e.kind === 'drop') this.tell('drop', {x, away});
     else if (e.kind === 'stumps') { this.wickets.break(e.x, e.end === 'far' ? 1 : 0); this.fell = true; if (!this.broke || this.fielder.out) this.broke = {at: d.time, end: e.end}; this.tell('stumps'); }
     if (e.kind === 'result' && !again) this.settle(d);
@@ -189,10 +191,12 @@ export class Match {
     const has = team && d?.held && team.holder ? this.men[team.men.indexOf(team.holder)] : this.bowler; if (d) this.ball.place(d.held ? has.palms() : p, d.ball.spin, play, this.view.eye, !d.held); else this.ball.place(this.bowler.hand(), null, dt, this.view.eye, false);
     if (d && (d.hit || d.live !== null) && !d.held && d.ball.rolling) this.tell('roll', {speed: Math.hypot(d.ball.v[0], d.ball.v[2]), x: p[0], away: Math.hypot(p[0], p[2] - 3)});
     const pace = this.phase === 'ready' && this.clock > -RUNUP && this.clock < -.4 ? 5.6 : active && !after ? Math.max(moved ? B.v : 0, team?.chaser?.v || (team ? 0 : this.fielder?.v) || 0) : 0; this.paces += pace * play; if (this.paces > 1.35) { this.paces = 0; this.tell('step', {away: this.phase === 'ready' ? 16 : 8}); }
-    this.contact.begin(); for (const m of [B, N, ...this.men, this.umpire]) if (m.rig.mesh.visible) for (const side of ['LeftFoot', 'RightFoot']) { const f = m.rig.at(side); f[1] -= m.rig.ankle; this.contact.add(f, .46); } if (d && !d.held) this.contact.add(p, .17); this.contact.end();
+    this.contact.begin(); for (const m of [B, N, ...this.men, this.umpire]) if (m.rig.mesh.visible) for (const side of ['LeftFoot', 'RightFoot']) { const f = m.rig.at(side); f[1] -= m.rig.ankle; this.contact.add(f, .46); } if (d && !d.held) this.contact.ball(p, this.world.floor(p[2])); this.contact.end();
     this.view.update(dt, this); if (all) { const k = this.men[1].rig.at('Hips'), e = this.view.eye; this.men[1].rig.mesh.visible = !(this.mine && e.z > k[2] && Math.hypot(e.x - k[0], e.z - k[2]) < 5); }       // the keeper would stand right in front of the batting camera
     for (const m of this.court.back) m.visible = this.view.eye.z < .9;
-    this.court.shadows(this.renderer, this.scene, now); this.renderer.setClearColor('#8aa3ab', 1); this.renderer.render(this.scene, this.view.camera);
+    this.renderer.info.reset(); this.court.prepare(this.renderer, now); this.renderer.setClearColor('#8aa3ab', 1); if (this.glow) this.glow.render(dt); else this.renderer.render(this.scene, this.view.camera);
   }
+  size(w, h) { this.view.size(w, h); this.glow?.setSize(w, h); }
+  dispose() { this.court.dispose(); this.glow?.dispose(); }
 }
 const lerpTo = (a, b, k) => a + (b - a) * k;

@@ -41,14 +41,15 @@ export const STYLES = {
   fast: {name: 'Fast', mix: {fast: 4, good: 3, short: 2, bouncer: 1, full: 2, yorker: 1.5, slower: 1, toss: .3}}, swing: {name: 'Swing', mix: {outswing: 4, inswing: 3, good: 2, full: 1.5, yorker: 1, slower: 1, medium: 1}},
   medium: {name: 'Medium', mix: {medium: 4, cutter: 2, legcutter: 1.5, slower: 2, full: 1, yorker: .8, short: .8}}, off: {name: 'Off spin', mix: {offbreak: 5, topspin: 1.2, slider: 1.2, toss: .3}}, leg: {name: 'Leg spin', mix: {legbreak: 5, googly: 1.6, topspin: 1.2, slider: 1, toss: .4}},
 };
+export const FREEZE = {force: 25, middle: .8, time: .07, pace: .05};       // a hard hit off the sweet spot holds the picture for a moment
 export const TIMING = {perfect: .018, good: .042, fair: .085};       // seconds off the ideal moment
 export const ONE_HAND = .12;       // how often he holds a one-handed catch after one bounce, which is out
 // Running and throwing in a full match. ground: how far past the crease line a stretched bat still counts.
 export const BETWEEN = {speed: 7, push: 9, turn: .22, ground: .7, start: .2, backing: 2.2, pickup: .62, margin: .15, stump: .28, recover: .85};
 export const RUN = {single: 2.75, release: .7, throwing: 24, most: 3};       // how long a run takes, and how fast the ball comes back
 
-// pixels: across the short side of the screen. sun and shade: sizes of the shadow pictures of the campus and of the players.
+// pixels: across the short side of the screen. sun and shade: sizes of the shadow pictures of the campus and of what moves on the court. glow: bloom.
 export const QUALITY = {
-  low: {pixels: 540, msaa: 0, sun: 1024, shade: 256, sharp: 2}, medium: {pixels: 720, msaa: 2, sun: 2048, shade: 512, sharp: 4, relief: true},
-  high: {pixels: 1080, msaa: 4, sun: 2048, shade: 1024, sharp: 8, relief: true, soft: true, cloth: true}, ultra: {pixels: 1440, msaa: 4, sun: 4096, shade: 1024, sharp: 16, relief: true, soft: true, cloth: true, rich: true},
+  low: {pixels: 540, msaa: 0, sun: 1024, shade: 512, sharp: 2}, medium: {pixels: 720, msaa: 2, sun: 2048, shade: 1024, sharp: 4, relief: true},
+  high: {pixels: 1080, msaa: 4, sun: 2048, shade: 2048, sharp: 8, glow: true, relief: true, soft: true, cloth: true}, ultra: {pixels: 1440, msaa: 4, sun: 4096, shade: 2048, sharp: 16, glow: true, relief: true, soft: true, cloth: true, rich: true},
 };
