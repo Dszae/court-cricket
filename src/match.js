@@ -6,6 +6,7 @@ import {makeWorld, bowl, makeDelivery, clamp, STEP} from './physics.js';
 import {makeFielder} from './fielder.js';
 import {makeTeam, RUNWAY} from './team.js';
 import {seeded, daring, chooseShot, chooseBowler, chooseBall} from './brain.js';
+import {GLOVE, BLADE_ON, blow} from './wicket.js';
 import {Court, Wickets, Ball, Contact, live} from './scene.js';
 import {openGlow} from './glow.js';
 import {Director, TOUR_TIME} from './camera.js';
@@ -13,7 +14,7 @@ import {newSolo, tally, tick, judgeTiming, chaseTarget, MODES} from './scoring.j
 import {RULES, newMatch, current, replace, changeBowler, canBowl, apply, advance} from './rules.js';
 import {TIMES, later} from './light.js';
 import {KITS, BATS, SKINS} from './career.js';
-import {LEVELS, FREEZE, TIMING, QUALITY, STYLES, DELIVERIES} from './config.js';
+import {BALL, LEVELS, UMPIRE, TIMING, QUALITY, STYLES, DELIVERIES} from './config.js';
 
 const REST = {6: 2.3, 4: 1.9}, TONES = [SKINS.a.tint, SKINS.b.tint, SKINS.c.tint], NEAR = [-.56, -1.0];
 const turnTo = (from, to, most) => from + clamp((to - from + 9.4248) % 6.2832 - 3.1416, -most, most), tone = name => TONES[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 3];
@@ -27,14 +28,14 @@ export function judgeRelease(tap) {
 export class Match {
   // tell(kind, detail) reports sounds and results.
   constructor(renderer, assets, info, tell, quality = QUALITY.medium, random = Math.random) {
-    this.renderer = renderer; this.tell = tell; this.random = random; this.now = 0; this.clock = -9; this.world = makeWorld(info.court); this.replays = true; this.practice = {type: null}; this.light = 'afternoon'; this.manual = false; this.me = {kit: 'campus', bat: 'classic', skin: 'a'};
+    this.renderer = renderer; this.tell = tell; this.random = random; this.now = 0; this.clock = -9; this.world = makeWorld({...info.court, people: [UMPIRE]}); this.replays = true; this.practice = {type: null}; this.light = 'afternoon'; this.manual = false; this.me = {kit: 'campus', bat: 'classic', skin: 'a'};
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false; const scene = this.scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; this.court = new Court(scene, assets, info.court, quality); this.view = new Director(); this.glow = openGlow(renderer, scene, this.view.camera, quality);
     const man = (Kind, body, options) => { const m = new Kind(info[body], assets.data[body], [assets.maps[body], assets.maps[body + 'Relief'], assets.maps], quality, options); m.body = body; m.yaw = 0; scene.add(live(m.rig.mesh)); return m; };
     this.batter = man(Batter, 'batter'); this.runner = man(Batter, 'batter'); scene.add(live(this.batter.bat), live(this.runner.bat));
     this.bowler = man(Bowler, 'bowler'); this.men = [this.bowler, man(Bowler, 'batter', {dress: gear}), man(Bowler, 'bowler', {like: this.bowler.rig}), man(Bowler, 'umpire'), man(Bowler, 'bowler', {like: this.bowler.rig})]; this.umpire = man(Umpire, 'umpire');
     // Only the bowler's file has running and cheering in it. All bodies share one skeleton, so the others borrow them.
     for (const m of [this.batter, this.runner, ...this.men]) if (!m.rig.clips.run) m.rig.clips = {...this.bowler.rig.clips, idle: m.rig.clips.idle};
-    this.wickets = new Wickets(scene); this.ball = new Ball(scene, assets.maps); this.court.tinted.push(this.ball.puffs.material); this.contact = new Contact(scene, 20);
+    this.wickets = new Wickets(scene); this.ball = new Ball(scene, assets.maps); this.court.tinted.push(this.ball.puffs.material, this.ball.smear.material, this.ball.marks.material); this.contact = new Contact(scene, 20);
     this.mark = new THREE.Mesh(new THREE.RingGeometry(.13, .2, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: '#f2c230', transparent: true, opacity: .9, depthWrite: false})); this.mark.renderOrder = 2; scene.add(this.mark); this.ray = new THREE.Raycaster();
     renderer.autoClear = true; this.phase = 'menu'; this.innings = newSolo(); this.kind = 'solo'; this.standBy(); this.clothe();
   }
@@ -53,14 +54,14 @@ export class Match {
   lit(light) { this.light = light; if (this.phase === 'menu') this.standBy(); }
   standBy() {
     for (const m of [this.batter, this.runner, ...this.men]) m.rig.settle();
-    this.delivery = this.fielder = this.up = null; this.sign = this.star = null; this.done = this.now; this.wickets.reset(); this.ball.clear(); this.slow = 1; this.still = 0; this.fell = false; this.stepped = false; this.act = 0; for (const m of [this.batter, this.runner, ...this.men]) { m.state = null; m.last = null; }
+    this.delivery = this.fielder = this.up = null; this.sign = this.star = null; this.done = this.now; this.wickets.reset(); this.ball.clear(); this.slow = 1; this.fell = false; this.stepped = false; this.act = 0; for (const m of [this.batter, this.runner, ...this.men]) { m.state = null; m.last = null; }
     const all = this.kind === 'match' && this.phase !== 'menu'; for (const [i, m] of this.men.entries()) if (i) m.rig.mesh.visible = all; this.runner.rig.mesh.visible = this.runner.bat.visible = all; this.mark.visible = false;
     const balls = this.kind === 'match' ? this.game.innings.reduce((s, i) => s + i.balls, 0) : this.innings.balls; this.court.at(this.light === 'moving' ? later(TIMES.afternoon[1], balls) : (TIMES[this.light] || TIMES.afternoon)[1]);
   }
   // solo: {mode, level}. A match also takes teams [mine, theirs], overs, rules (campus or standard) and first (0 if the player's side bats). game: a saved match to carry on with.
   start({mode = 'six', level = 'beginner', overs = 2, rules = 'campus', teams, first = 0, light, game} = {}) {
     if (light) this.light = light;
-    this.level = LEVELS[level]; this.mode = mode; this.kind = MODES[mode].kind; this.levelName = level; this.seen = []; this.tape = null; this.spot = null;
+    this.level = LEVELS[level]; this.mode = mode; this.kind = MODES[mode].kind; this.levelName = level; this.seen = []; this.ball.wipe(); this.tape = null; this.spot = null;
     if (this.kind === 'solo') { this.rules = MODES[mode].rules; this.innings = newSolo(mode, level); this.game = null; this.clothe(); this.score(); return this.next(1.3); }
     this.rules = RULES[rules].rules; this.game = game || newMatch(teams, {rules: this.rules, overs, first, target: mode === 'match' ? chaseTarget(overs, level, this.random) : null}); this.innings = current(this.game); this.clothe(); this.score();
     this.phase = 'intro'; this.standBy(); this.view.cut = true; this.clock = -9; this.tell('intro', this.game);
@@ -73,7 +74,7 @@ export class Match {
     this.tape = null; this.phase = 'ready'; let s = this.innings;
     if (this.kind === 'solo') { if (s.over) return this.finish(); const type = this.mode === 'practice' ? this.practice.type : null; this.standBy(); this.tape = this.newTape({thrown: bowl(this.random, {level: this.level, type, quick: this.mode === 'six' ? Math.min(.14, s.sixes * .015) : 0})}); this.fielder = this.side(this.tape); return this.run(wait); }
     if (s.over) {
-      this.game = advance(this.game); if (this.game.result) return this.finish(); this.innings = current(this.game); this.seen = []; this.phase = 'break'; this.standBy(); this.clothe(); this.view.cut = true; this.clock = -9; this.score(); return this.tell('break', this.game);
+      this.game = advance(this.game); if (this.game.result) return this.finish(); this.innings = current(this.game); this.seen = []; this.phase = 'break'; this.ball.wipe(); this.standBy(); this.clothe(); this.view.cut = true; this.clock = -9; this.score(); return this.tell('break', this.game);
     }
     if (s.bowler === null) {
       if (this.bowling) { this.phase = 'choose'; this.standBy(); this.view.cut = true; this.clock = -9; return this.tell('choose', s.bowlers.map((b, i) => ({...b, i, can: canBowl(s, i), kind: STYLES[b.style]?.name})).filter(b => b.style)); }
@@ -119,13 +120,12 @@ export class Match {
       if (again) while (this.act < t.acts.length && d.time >= t.acts[this.act].time - 1e-9) this.do(t.acts[this.act++]);
       else if (t.pick && d.swungAt === null && d.time >= t.pick.at) { this.do({kind: 'swing', shot: t.pick.shot, at: t.pick.at}); this.tell('swing'); t.pick = null; }
       for (const e of d.step(part)) this.react(e); if (this.delivery !== d) return;
-      if (d.broken && !this.fell) { this.fell = true; this.wickets.break(d.ball.p[0]); this.broke = {at: d.time, end: 'near'}; this.tell('stumps'); }
-      if (this.still && !again) break;       // the rest of this frame is dropped, so the ball is held on the bat and not past it
+      if (d.broken && !this.fell) { this.fell = true; this.wickets.strike(0, d.smash || blow(BLADE_ON, 1)); this.broke = {at: d.time, end: 'near'}; this.tell('stumps', this.ear(d.ball.p)); }
     }
   }
   update(dt) {
-    dt = Math.min(dt, .05); this.now += dt; const d0 = this.delivery, h = d0?.hit, flight = this.phase === 'ball' && h && h.carry > 23 && h.rise > .2 && !d0.touched ? d0.time - d0.hitAt : 0;       // a likely six is slowed for a moment in the air
-    this.slow += ((this.phase === 'replay' ? this.pace : flight > .3 && flight < 1.1 ? .5 : 1) - this.slow) * Math.min(1, dt * 6); const play = dt * this.slow * (this.still ? FREEZE.pace : 1); let step = play; this.still = Math.max(0, this.still - dt);
+    dt = Math.min(dt, .05); this.now += dt;       // only replays run slow
+    this.slow += ((this.phase === 'replay' ? this.pace : 1) - this.slow) * Math.min(1, dt * 6); const play = dt * this.slow; let step = play;
     if (this.phase === 'ready' || this.phase === 'ball' || this.phase === 'result' || this.phase === 'replay') this.clock += play;
     if (this.mode === 'time' && this.kind === 'solo' && !this.up && ['ready', 'ball', 'result'].includes(this.phase)) { const was = Math.ceil(this.innings.seconds); this.innings = tick(this.innings, dt, this.phase === 'ball'); if (Math.ceil(this.innings.seconds) !== was) this.score(); if (this.innings.over && this.phase === 'ready') return this.finish(); }
     if (this.phase === 'ready' && this.clock >= 0) {
@@ -134,7 +134,7 @@ export class Match {
       this.seen = [...(this.seen || []), t.thrown.pace].slice(-3); this.tell('bowled', {...t.thrown, noball: t.noball}); step = this.clock;
     }
     if (this.delivery) this.play(step); if (this.up && this.down(this.delivery)) this.settle(this.delivery);
-    this.draw(dt, play); this.flow();
+    this.between(() => this.draw(dt, play)); this.flow();
   }
   // A six is called only once the ball has come down: on the ground, in somebody's hands or behind the front wall. The clock waits for it too.
   down(d) { const [, y, z] = d.ball.p; return d.held || d.ball.rolling || d.ball.bounces > this.up.bounces || z < -27.2 && y < 1.9 || d.time - this.up.at > 6; }
@@ -158,11 +158,11 @@ export class Match {
   ear(p) { const {eye, look} = this.view, dx = p[0] - eye.x, dz = p[2] - eye.z, l = Math.hypot(look.x - eye.x, look.z - eye.z) || 1; return {x: (dz * (look.x - eye.x) - dx * (look.z - eye.z)) / l, away: Math.hypot(dx, p[1] - eye.y, dz)}; }
   react(e) {
     const d = this.delivery, again = this.phase === 'replay', {x, away} = this.ear(d.ball.p);
-    if (e.kind === 'ground') { if (e.force > 2.5 && e.at) this.ball.puff(e.at, e.force); if (e.force > 1) this.tell('bounce', {...e, x, away}); }
-    else if (e.kind === 'wall') this.tell(e.what === 'rim' ? 'rim' : 'wall', {...e, x, away});
-    else if (e.kind === 'bat') { this.tell(e.edged ? 'edge' : 'bat', e); if (!again) { this.view.bump(e.force / 45); if (!e.edged && e.force > FREEZE.force && e.middle > FREEZE.middle) this.still = FREEZE.time; } }
-    else if (e.kind === 'body') this.tell('body', e); else if (e.kind === 'throw') this.tell('throw', {x, away}); else if (e.kind === 'gather') this.tell('catch', {x, away, soft: !d.caught}); else if (e.kind === 'drop') this.tell('drop', {x, away});
-    else if (e.kind === 'stumps') { this.wickets.break(e.x, e.end === 'far' ? 1 : 0); this.fell = true; if (!this.broke || this.fielder.out) this.broke = {at: d.time, end: e.end}; this.tell('stumps'); }
+    if (e.kind === 'ground') { if (e.force > 2.5 && e.at) { this.ball.puff(e.at, e.force); if (!again) this.ball.mark(e.at, d.ball.v, e.force); } if (e.force > 1) this.tell('bounce', {...e, x, away}); }
+    else if (e.kind === 'wall') this.tell(e.what === 'rim' ? 'rim' : e.what === 'person' ? 'body' : 'wall', {...e, x, away});
+    else if (e.kind === 'bat') { this.tell(e.edged ? 'edge' : 'bat', {...e, x, away}); if (!again) this.view.bump(e.force / 45); }
+    else if (e.kind === 'body') this.tell('body', {...e, x, away}); else if (e.kind === 'throw') this.tell('throw', {x, away}); else if (e.kind === 'gather') this.tell('catch', {x, away, soft: !d.caught}); else if (e.kind === 'drop') this.tell('drop', {x, away});
+    else if (e.kind === 'stumps') { const far = e.end === 'far'; this.wickets.strike(far ? 1 : 0, e.hits || blow(GLOVE, far ? -1 : 1)); if (e.stray) return this.tell('stumps', {x, away}); this.fell = true; if (!this.broke || this.fielder.out) this.broke = {at: d.time, end: e.end}; this.tell('stumps', {x, away}); }
     if (e.kind === 'result' && !again) { if (d.result.boundary && d.result.runs === 6) this.up = {at: d.time, bounces: d.ball.bounces}; else this.settle(d); }
   }
   settle(d) {
@@ -180,6 +180,11 @@ export class Match {
   }
 
   // ---- What is seen ----
+  // The ball moves in steps of 1/240 s and a frame rarely ends on one, so a fast ball would judder by 10 cm. Draws everything at the frame's own time, except in the moment of the hit, when guessing could put the ball through the bat.
+  between(draw) {
+    const d = this.delivery, more = d && !d.held ? d.ahead() : 0, s = more ? d.moment() : null; if (!more || !d.hit && s !== null && Math.abs(s) < .03) return draw();
+    const {ball, time} = d, p = ball.p; ball.p = p.map((v, i) => v + ball.v[i] * more); ball.p[1] = Math.max(ball.p[1], Math.min(p[1], this.world.floor(p) + BALL.radius)); d.time += more; try { draw(); } finally { ball.p = p; d.time = time; }
+  }
   // Where a batter is while he runs. Metres along the run become a place beside the pitch. The rules stop him dead at the crease, his body runs on past it and comes back.
   wander(m, r, x0, watch, now, play) {
     const to = -1.05 - r.at * 1.012, o = m.past ??= {at: 0, v: 0, was: 0, goal: to}, pace = play > 1e-4 ? (to - o.goal) / play : o.was;
@@ -201,7 +206,7 @@ export class Match {
     else { B.x = B.z = undefined; B.yaw = 2.2; B.update(now, play, {ready: this.phase === 'ready' && this.clock > -.8 || !!d && !d.result && !after, delivery: d, watch}); }
     if (all) { if (after && this.out === 'other' && since > .45) this.leave(N, now, play); else { N.yaw = N.last === null ? 0 : N.yaw; this.wander(N, other || {at: RUNWAY, dir: 0}, -1.8, watch[2] < -17 ? [0, 1, 0] : watch, now, play); } }
     this.umpire.update(now, dt, after && since > .3 ? this.sign : null); this.wickets.update(play);
-    const has = team && d?.held && team.holder ? this.men[team.men.indexOf(team.holder)] : this.bowler; if (d) this.ball.place(d.held ? has.palms() : p, d.held ? null : d.ball.spin, play, this.view.eye, !d.held); else this.ball.place(this.bowler.hand(), null, dt, this.view.eye, false);
+    const has = team && d?.held && team.holder ? this.men[team.men.indexOf(team.holder)] : this.bowler; if (d) this.ball.place(d.held ? has.palms() : p, d.held ? null : d.ball.spin, play, this.view.eye, !d.held, d.ball.v); else this.ball.place(this.bowler.hand(), null, dt, this.view.eye, false);
     if (d && (d.hit || d.live !== null) && !d.held && d.ball.rolling) this.tell('roll', {speed: Math.hypot(d.ball.v[0], d.ball.v[2]), ...this.ear(p)});
     for (const m of [B, N, ...this.men]) if (m.rig.landed) { if (m.rig.mesh.visible && !idle) this.tell('step', this.ear(m.rig.at(m.rig.landed + 'Foot'))); m.rig.landed = null; }
     this.contact.begin(); for (const m of [B, N, ...this.men, this.umpire]) if (m.rig.mesh.visible) for (const side of ['LeftFoot', 'RightFoot']) { const f = m.rig.at(side); f[1] -= m.rig.ankle; this.contact.add(f, .46); } if (d && !d.held) this.contact.ball(p, this.world.floor(p)); this.contact.end();

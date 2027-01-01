@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {makeWorld, bowl, makeDelivery} from '../src/physics.js';
 import {makeFielder} from '../src/fielder.js';
-import {LEVELS, SWING} from '../src/config.js';
+import {LEVELS, SWING, UMPIRE} from '../src/config.js';
 
-export const deg = Math.PI / 180, file = f => new URL('../' + f, import.meta.url), json = f => JSON.parse(readFileSync(file(f))), real = makeWorld(json('assets/court/court.json'));
+export const deg = Math.PI / 180, file = f => new URL('../' + f, import.meta.url), json = f => JSON.parse(readFileSync(file(f))), real = makeWorld({...json('assets/court/court.json'), people: [UMPIRE]});
 // A court like the real one: far backboard, side walls, and the fence behind the batter.
 const board = {a: [-.88, -21.6], b: [.88, -21.6], bottom: 2.81, top: 3.91, bounce: .55, kind: 'board'}, wall = (x0, z0, x1, z1) => ({a: [x0, z0], b: [x1, z1], top: 8, bounce: .45, kind: 'wall'});
 export const plain = makeWorld({walls: [board, wall(-10, 5, -10, -30), wall(10, 5, 10, -30), wall(-10, 5.3, 10, 5.3)]});

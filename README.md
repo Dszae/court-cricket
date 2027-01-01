@@ -66,20 +66,20 @@ The Android code shrinker stays off in `app.json`: it strips the class behind ex
 
 - `src/config.js`: every number that shapes the game: court, ball, deliveries, levels, timing, graphics quality.
 - `src/rules.js`: the laws of a match. `src/scoring.js`: the solo modes. `src/cup.js`: the tournament. `src/career.js`: saves, records, achievements, kit.
-- `src/physics.js`: ball flight, bounce, swing, spin, the bat's path and contact. `src/fielder.js` and `src/team.js`: fielding by one man and by a whole side. `src/brain.js`: how the computer bats and bowls.
+- `src/physics.js`: ball flight, bounce, swing, spin, the bat's path and contact. `src/wicket.js`: stumps and bails as falling rods. `src/fielder.js` and `src/team.js`: fielding by one man and by a whole side. `src/brain.js`: how the computer bats and bowls.
 - `src/light.js`: where the sun is over Kathmandu, and its colour. `src/commentary.js`: what is said after a ball.
 - None of the files above touch the screen, and `npm test` covers them. `tests/match.test.mjs` also plays whole games through `src/match.js`.
 - `src/rig.js` and `src/people.js`: skeletons, batting strokes, bowling action, fielding, umpire.
 - `src/scene.js`, `src/camera.js`, `src/match.js`, `src/stage.js`: what is drawn, from where, the flow from ball to ball, and the frame loop.
-- `src/ui/` and `App.js`: screens, scoreboard, touch. `src/sound.js`: audio.
+- `src/ui/` and `App.js`: screens, scoreboard, touch. `src/sound.js`: audio, and `src/room.web.js` the 3D sound browsers get.
 - `tools/`: rebuilds the court, players, gear and sounds. `docs/MODELS.md` says what a new player or campus model has to look like. `node tools/sweep.mjs expert` prints what happens at each timing error, and `node tools/simulate.mjs expert 100` plays matches between two computer sides.
 
 ### Keeping it fast on phones
 
 - Sky light in corners and under roofs is ray traced once by `tools/export_court.py` and stored as a picture, `court-sky.jpg`. Walls and floor use photo scans, packed by `tools/pack_scans.py`. The sun's shadow picture of the campus is redrawn only while the hour changes, and the sky used for reflections once it has. Players, bat and ball have a shadow map of their own that covers just the court.
-- High and Ultra add a faint glow and, in replays and close-ups, a soft background (`src/glow.js`). Both stay off on Low and Medium, where phones need the time for the game.
+- High and Ultra add stains and wear on walls, concrete and mat, a faint glow and, in browsers, shade where surfaces meet and a soft background in replays and close-ups (`src/glow.js`). All of it stays off on Low and Medium, where phones need the time for the game.
 - Low and Medium draw the players with half the triangles, and Low draws 40% of the leaves.
-- The picture is drawn small and stretched to the screen: 540 pixels across on Low, 720 on Medium, 1080 on High, 1440 on Ultra. Auto starts at Medium and drops to Low when the menu runs under 45 frames a second.
+- The picture is drawn small and stretched to the screen: 540 pixels across on Low, 720 on Medium, 1080 on High, 1440 on Ultra. Auto starts at Medium on phones and High on computers, and goes down a level when the menu runs under 45 frames a second.
 - Every fielder shares one body, and stumps and foot shadows are drawn as instances. The busiest frame of a full match has 76 draw calls and 239,000 triangles on Medium, 90 and 380,000 on Ultra, shadows included.
 - Bones live in flat arrays, and vectors come from a fixed ring.
 - Settings has a frame rate display.

@@ -17,11 +17,12 @@ import {Bar, C, Go, T} from './src/ui/parts';
 import {Awards, Card, Cup, Menu, Player, Settings, Setup, Stats} from './src/ui/screens';
 import {Break, Hud, Paused} from './src/ui/hud';
 
+const START = Platform.OS === 'web' && globalThis.matchMedia?.('(pointer: fine)').matches ? 'high' : 'medium', LOWER = {high: 'medium', medium: 'low'};       // where Auto begins: a computer with a mouse can do more than a phone
 const FLICK = 22, SLOW = 45;      // points of movement that count as a swipe; frames a second that count as slow
 const CALLS = {bowled: 'BOWLED', caught: 'CAUGHT', side: 'OUT', lbw: 'LBW', runout: 'RUN OUT', stumped: 'STUMPED', hitwicket: 'HIT WICKET'}, SIGNS = {wide: 'WIDE', noball: 'NO BALL'}, CLEAR = {call: null, report: null, thrown: null, replay: false, panel: null, letgo: null, state: null};
 function Game() {
   useKeepAwake(); const {width, height} = useWindowDimensions();
-  const [save, setSave] = useState(null), [part, setPart] = useState(0), [screen, setScreen] = useState('loading'), [error, setError] = useState(null), [mode, setMode] = useState('six'), [paused, setPaused] = useState(false), [auto, setAuto] = useState('medium'), [attempt, setAttempt] = useState(0);
+  const [save, setSave] = useState(null), [part, setPart] = useState(0), [screen, setScreen] = useState('loading'), [error, setError] = useState(null), [mode, setMode] = useState('six'), [paused, setPaused] = useState(false), [auto, setAuto] = useState(START), [attempt, setAttempt] = useState(0);
   const [score, setScore] = useState({innings: newSolo(), game: null, mine: true}), [seen, setSeen] = useState(CLEAR), [intro, setIntro] = useState(null), [end, setEnd] = useState(null), [type, setType] = useState(null), [speed, setSpeed] = useState(null);       // seen: what the screen shows about this ball
   const match = useRef(null), touch = useRef(null), kept = useRef(null), now = useRef({}), slow = useRef(0), options = useRef({}), [cut] = useState(() => new Animated.Value(0)), playing = screen === 'play', settings = save?.settings, show = change => setSeen(was => ({...was, ...change}));
   useEffect(() => { kept.current = save; now.current = {screen, mode, paused, playing}; });
@@ -65,12 +66,12 @@ function Game() {
     else if (kind === 'break') { wipe(); setSeen({...CLEAR, panel: {kind}}); play('cheer', .5); }
     else if (kind === 'bowled') { setIntro(null); show({panel: null, state: 'live', thrown: `${d.noball ? 'No-ball. ' : ''}${d.name}, ${Math.round(d.pace * 3.6)} km/h`}); play('whoosh', .7, 10); }
     else if (kind === 'swing') play('whoosh', .5);
-    else if (kind === 'bounce') play('bounce', d.force / 9, d.away);
-    else if (kind === 'wall') play(d.what === 'fence' || d.what === 'board' ? d.what : 'wall', d.force / 14, d.away, d.x); else if (kind === 'rim') play('rim', .3 + d.force / 14, d.away); else if (kind === 'body') play('catch', d.force / 20);
-    else if (kind === 'step') play('step', .55, d.away, d.x); else if (kind === 'throw') play('whoosh', .35, d.away);
-    else if (kind === 'roll') { if (d.speed > 2.5) play('roll', d.speed / 14, d.away); }
-    else if (kind === 'bat' || kind === 'edge') { play(kind, .35 + d.force / 45); buzz(d.middle > .7); }
-    else if (kind === 'stumps') { play('stumps'); buzz(true); } else if (kind === 'catch') play('catch', d.soft ? .5 : 1, d.away, d.x); else if (kind === 'drop') play('groan', .5);
+    else if (kind === 'bounce') play('bounce', d.force / 9, d.away, d.x);
+    else if (kind === 'wall') play(d.what === 'fence' || d.what === 'board' ? d.what : 'wall', d.force / 14, d.away, d.x); else if (kind === 'rim') play('rim', .3 + d.force / 14, d.away, d.x); else if (kind === 'body') play('catch', d.force / 14, d.away, d.x);
+    else if (kind === 'step') play('step', .55, d.away, d.x); else if (kind === 'throw') play('whoosh', .35, d.away, d.x);
+    else if (kind === 'roll') { if (d.speed > 2.5) play('roll', d.speed / 14, d.away, d.x); }
+    else if (kind === 'bat' || kind === 'edge') { play(kind, .45 + d.force / 40, d.away, d.x); buzz(d.middle > .7); }
+    else if (kind === 'stumps') { play('stumps', 1, d.away, d.x); buzz(true); } else if (kind === 'catch') play('catch', d.soft ? .5 : 1, d.away, d.x); else if (kind === 'drop') play('groan', .5);
     else if (kind === 'replay') { wipe(); show({call: null, report: null, replay: true}); }
     else if (kind === 'result') {
       const ours = d.mine, sum = d.runs ? `${d.runs} run${d.runs > 1 ? 's' : ''}` : 'No run', big = d.lost ? CALLS[d.how] || 'OUT' : d.six ? 'SIX' : d.runs === 4 && d.boundary ? 'FOUR' : d.extra ? SIGNS[d.extra] : sum, grand = big === 'SIX' || big === 'FOUR', bad = '#ff7a5c';
@@ -81,7 +82,7 @@ function Game() {
   };
   const ready = m => { match.current = m; m.lit(kept.current.settings.light); apply(m); setScreen('menu'); };
   // Drops to the lower picture size once, and only between games.
-  const pace = s => { console.log(`frames ${s.fps.toFixed(0)}/s, work ${s.work.toFixed(1)} ms, ${s.calls} draws, ${s.triangles} triangles`); if (settings?.fps) setSpeed(s); slow.current = s.fps < SLOW ? slow.current + 1 : 0; if (slow.current > 2 && settings?.quality === 'auto' && auto === 'medium' && screen === 'menu') { slow.current = 0; setAuto('low'); setScreen('loading'); } };
+  const pace = s => { console.log(`frames ${s.fps.toFixed(0)}/s, work ${s.work.toFixed(1)} ms, ${s.calls} draws, ${s.triangles} triangles`); if (settings?.fps) setSpeed(s); slow.current = s.fps < SLOW ? slow.current + 1 : 0; if (slow.current > 2 && settings?.quality === 'auto' && LOWER[auto] && screen === 'menu') { slow.current = 0; setAuto(LOWER[auto]); setScreen('loading'); } };
   const begin = (m, more = {}, game) => {
     const now_ = kept.current.settings, solo = MODES[m].kind === 'solo', o = {level: now_.level, overs: now_.overs, ...more}; options.current = o; setMode(m); setPaused(false); setSeen(CLEAR); setScreen('play'); const g = match.current; g.hold = false; g.idle = false; g.practice.type = type; g.lit(now_.light); g.start({mode: m, ...o, game});
     if (solo) setIntro({six: ['Six balls to hit a six', 'Over the front line. Never over the Library or H Block.'], time: ['Two minutes', 'Score all you can. A wicket costs ten seconds.'], practice: ['Practice', 'Swipe up to loft, down to keep it low, tap to defend.']}[m]);

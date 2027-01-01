@@ -2,10 +2,10 @@
 import {readFileSync} from 'node:fs';
 import {makeWorld, bowl, makeDelivery} from '../src/physics.js';
 import {makeTeam} from '../src/team.js';
-import {LEVELS} from '../src/config.js';
+import {LEVELS, UMPIRE} from '../src/config.js';
 import {seeded, daring, chooseShot, chooseBowler, chooseBall} from '../src/brain.js';
 import {CAMPUS, STANDARD, newMatch, current, replace, changeBowler, apply, advance} from '../src/rules.js';
-export const court = makeWorld(JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))));
+export const court = makeWorld({...JSON.parse(readFileSync(new URL('../assets/court/court.json', import.meta.url))), people: [UMPIRE]});
 export const side = name => ({name, players: ['fast', null, 'swing', 'off', 'leg'].map((style, i) => ({name: `${name} ${i + 1}`, style}))});
 export function playBall(s, level, random, {setting, seen = [], world = court} = {}) {
   const style = s.bowlers[s.bowler].style, {mix, noball, wild} = chooseBall(style, level, random), thrown = bowl(random, {level, mix, wild}), men = [s.bowlers[s.bowler].name, s.bowlers[1].name, ...s.bowlers.filter((b, i) => i !== 1 && i !== s.bowler).map(b => b.name)];

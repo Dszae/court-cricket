@@ -3,7 +3,9 @@ export const COURT = {pitch: 20.12, crease: 1.22, front: 22.56, side: 6.4, rope:
 export const PADS = {z: 22.64, high: .24, gate: [.05, 1.15]};       // foam along the front, white and green where it scores and red in the corners, where it doesn't. The gap lets the bowler run in
 export const BLOCKS = [{name: 'the Library', x: [-20.1, -14.5], z: [-20, 3]}, {name: 'H Block', x: [13.6, 26.1], z: [-18.3, -3.1]}];       // a hit over either roof is out
 export const BALL = {mass: .16, radius: .036, drag: .42};
-export const STUMPS = {height: .711, half: .114};
+export const STUMPS = {height: .711, half: .114, radius: .0178, gap: .096, mass: .45, hold: .6};       // hold: the blow, in newton seconds, that pulls a stump out of its base
+export const BAIL = {length: .11, radius: .0075, mass: .012};
+export const UMPIRE = {x: -.45, z: -22, r: .2, top: 1.75};
 export const BLADE = {top: .16, length: .56, half: .054, thick: .024, sweet: .53};       // along the bat, measured from the hands
 export const AIR = {gravity: 9.81, density: 1.2};
 export const SURFACES = {mat: {bounce: .72, fade: .007, grip: .3}, concrete: {bounce: .68, fade: .012, grip: .28}, rolling: 1.7};
@@ -43,7 +45,6 @@ export const STYLES = {
   fast: {name: 'Fast', mix: {fast: 4, good: 3, short: 2, bouncer: 1, full: 2, yorker: 1.5, slower: 1, toss: .3}}, swing: {name: 'Swing', mix: {outswing: 4, inswing: 3, good: 2, full: 1.5, yorker: 1, slower: 1, medium: 1}},
   medium: {name: 'Medium', mix: {medium: 4, cutter: 2, legcutter: 1.5, slower: 2, full: 1, yorker: .8, short: .8}}, off: {name: 'Off spin', mix: {offbreak: 5, topspin: 1.2, slider: 1.2, toss: .3}}, leg: {name: 'Leg spin', mix: {legbreak: 5, googly: 1.6, topspin: 1.2, slider: 1, toss: .4}},
 };
-export const FREEZE = {force: 25, middle: .8, time: .07, pace: .05};       // a hard hit off the sweet spot holds the picture for a moment
 export const TIMING = {perfect: .018, good: .042, fair: .085};       // seconds off the ideal moment
 export const ONE_HAND = .12;       // how often he holds a one-handed catch after one bounce, which is out
 // Running and throwing in a full match. ground: how far past the crease line a stretched bat still counts.

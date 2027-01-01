@@ -4,13 +4,14 @@
 import * as THREE from 'three';
 import {BALL, COURT, PADS, STUMPS} from './config.js';
 import {lightAt} from './light.js';
+import {Timber} from './wicket.js';
 
 export const live = o => { o.traverse(m => { m.castShadow = m.receiveShadow = true; }); return o; };       // what moves
 export const still = o => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
 const color = v => new THREE.Color(v[0], v[1], v[2]);
 
 // One set of values for everything that is lit.
-const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, soften: {value: 1.1}, cloud: {value: null}};
+const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, soften: {value: 1.1}, cloud: {value: null}, floorSky: {value: null}, courtAt: {value: new THREE.Vector4()}};
 const SHADOW = `
 uniform mat4 sunMatrix; uniform sampler2D sunDepth; uniform float sunSize, soften;
 float under(vec2 at, float d) { return step(d, dot(texture2D(sunDepth, at).rgb, vec3(1., 1. / 255., 1. / 65025.))); }
@@ -34,6 +35,14 @@ radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness 
 #endif`;
 const SUNLIGHT = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= inSun;');
 
+// Light from all round for whatever stands on the court. Half of it comes off the ground beside it, so that spot decides: sunlit concrete throws light up, a building's shade doesn't, and the mat's is browner.
+const AROUND = `
+uniform vec3 skyColor; uniform sampler2D floorSky; uniform vec4 courtAt;
+vec3 around(HemisphereLight h, vec3 n) {
+  vec3 w = inverseTransformDirection(n, viewMatrix); vec2 to = vSpot.xz + w.xz * (.2 + .5 * clamp(vSpot.y, 0., 2.)); float open = texture2D(floorSky, clamp((to - courtAt.xy) * courtAt.zw, .01, .99)).r;
+  vec3 paint = abs(to.x) < 1.36 && to.y < 1.25 && to.y > -21.37 ? vec3(.175, .11, .058) : vec3(.15, .14, .122);
+  return mix(PI * (skyColor * .22 * open + sunColor * paint * sunlit(vec3(to.x, .02, to.y), vec3(0., 1., 0.))), h.skyColor * mix(open, 1., max(w.y, 0.)), .5 + .5 * w.y);
+}`;
 // Gives three's own materials the campus's shadows and, on Lambert ones, a shine. gloss: 0 to 1.
 // packed: the normal map keeps slopes in red and green and roughness in blue. model: a body's relief picture. Its corners say what each spot is (see rig.js), and that sets how it takes the light.
 const ROUGH = 'kind < .5 ? .9 : kind < 1.5 ? .5 : kind < 2.5 ? .55 : kind < 3.5 ? .1 : kind < 4.5 ? .62 : clamp(1.02 - vGloss, .16, .95)';
@@ -44,7 +53,7 @@ vec3 bump = vec3((cut.rg * 2. - 1.) * normalScale, 0.); bump.z = sqrt(max(1. - d
 export function lit(m, {gloss = 0, model = null, packed = false, soft = false, fine = false} = {}) {
   if (fine && model) m.alphaToCoverage = true;
   m.onBeforeCompile = s => {
-    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'soften', 'sunColor', 'glow']) s.uniforms[k] = U[k]; if (model) s.uniforms.relief = {value: model};
+    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'soften', 'sunColor', 'glow', 'skyColor', 'floorSky', 'courtAt']) s.uniforms[k] = U[k]; if (model) s.uniforms.relief = {value: model};
     s.vertexShader = `varying vec3 vSpot; varying float vGloss; ${model ? 'attribute float gloss;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvec4 spot = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nspot = instanceMatrix * spot;\n#endif\nvSpot = (modelMatrix * spot).xyz; vGloss = ${model ? 'gloss' : gloss.toFixed(2)};`);
     if (model) { s.uniforms.time = U.time; s.vertexShader = 'uniform float time;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nif (gloss < .002) transformed += normal * (sin(position.y * 31. + time * 5.3) * sin(position.x * 27. - time * 3.9 + position.z * 19.) + .5 * sin(position.y * 13. - time * 8.)) * .0024 * smoothstep(.85, 1.02, position.y) * (1. - smoothstep(1.3, 1.42, position.y));       // the loose lower half of a shirt stirs in the wind`); }
     let f = s.fragmentShader.replace('#include <lights_fragment_begin>', SUNLIGHT + (model ? `
@@ -59,6 +68,7 @@ export function lit(m, {gloss = 0, model = null, packed = false, soft = false, f
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${ROUGH};`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (kind < .5) material.specularColor *= .3;       // cloth scatters light, it does not mirror it')
       .replace('#include <normal_fragment_maps>', BUMP);
+    if (m.isMeshStandardMaterial) f = f.replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${AROUND}`).replace('getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'around( hemisphereLights[ i ], geometryNormal )');
     s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot; varying float vGloss; uniform vec3 sunColor; uniform float glow; uniform sampler2D relief;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0 && !defined( STANDARD )
       { vec3 v = normalize(vViewPosition), l = directionalLights[0].direction, h = normalize(v + l); float shine = ${model ? `1. - (${ROUGH})` : 'vGloss'}, tight = mix(10., 130., shine), edge = pow(1. - max(dot(normal, v), 0.), 4.); outgoingLight += sunColor * inSun * max(dot(normal, l), 0.) * pow(max(dot(normal, h), 0.), tight) * shine * .8 + reflectedLight.indirectDiffuse * edge * (.35 + shine); }
@@ -67,7 +77,7 @@ export function lit(m, {gloss = 0, model = null, packed = false, soft = false, f
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `lit${gloss}${!!model}${packed}${soft}`; return m;
+  m.customProgramCacheKey = () => `lit${m.type}${gloss}${!!model}${packed}${soft}`; return m;
 }
 
 // Small repeating surfaces worked out in code. height: 0 to 1 at (u, v). tone holds colour and roughness, normalMap the slopes.
@@ -95,8 +105,8 @@ const LOOK = {plain: {rough: .72, scan: 'plaster', bump: .5, mean: .91, tile: 1.
 function campus(kind, maps, quality, extra = {}) {
   const l = {...LOOK[kind], ...extra}, map = l.floor || maps[l.scan || kind], relief = maps[(l.scan || kind) + 'Relief'], m = new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: l.rough}), flags = {MAP: map, BUMP: quality.relief && l.bump && !l.floor, SWAY: l.sway, CARD: l.card, GLASS: l.glass, FLOOR: l.floor, NEAR: l.near, HOOPS: kind === 'plain' && !l.floor, SOFT: quality.soft, RICH: quality.relief};
   for (const k in flags) if (flags[k]) m.defines[k] = '';
-  if (l.glass) m.envMapIntensity = 3;
-  const own = {map2: {value: map || null}, open: {value: l.open || maps.courtSky}, relief: {value: relief || null}};
+  if (l.glass) m.envMapIntensity = 2.4;
+  const own = {map2: {value: map || null}, open: {value: l.open || maps.courtSky}, cloud: U.cloud, relief: {value: relief || null}};
   if (l.floor) for (const k of ['concrete', 'mat', 'grass']) { own[k] = {value: maps[k]}; own[k + 'Relief'] = {value: maps[k + 'Relief']}; }
   m.customProgramCacheKey = () => 'campus' + kind;
   m.onBeforeCompile = s => {
@@ -133,7 +143,7 @@ function campus(kind, maps, quality, extra = {}) {
     #ifndef FLOOR
     varying vec2 vRoom;
     #endif
-    uniform sampler2D map2, open, relief; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
+    uniform sampler2D map2, open, relief, cloud; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
     vec3 scan(vec3 t) { t *= 2.; return t * t; }
     #ifdef FLOOR
     uniform sampler2D concrete, concreteRelief, mat, matRelief, grass, grassRelief;
@@ -153,6 +163,12 @@ function campus(kind, maps, quality, extra = {}) {
       #ifdef BUMP
       vec3 t = texture2D(relief, at).rgb, side = abs(n), u = side.x > side.y && side.x > side.z ? vec3(0., 0., -1.) : vec3(-1., 0., 0.), v = side.y > side.x && side.y > side.z ? vec3(0., 0., -1.) : vec3(0., 1., 0.); vec2 slope = (t.rg * 2. - 1.) * ${(l.bump || 0).toFixed(2)}; n = normalize(n + u * slope.x + v * slope.y); rough = clamp(rough + (t.b - ${(l.mean || .5).toFixed(2)}) * .8, .3, 1.);
       #endif
+      #ifdef SOFT
+      if (abs(vNormal2.y) < .5) {       // years of rain: dark runs down the walls where the water finds its way, and mud splashed up the foot of them
+        float h = abs(vNormal2.x) > .6 ? vSpot.z : vSpot.x, damp = texture2D(cloud, vec2(h, vSpot.y) * .045 + .3).r, run = smoothstep(.55, .85, texture2D(cloud, vec2(h * .31, vSpot.y * .011)).r) * smoothstep(.4, .75, damp), foot = exp(-max(vSpot.y, 0.) * 3.5) * (.35 + .8 * texture2D(cloud, vec2(h * .6, .2)).r);
+        albedo *= mix(vec3(1.), vec3(.6, .575, .53), run * .8) * (.9 + .17 * damp); albedo = mix(albedo, vec3(.1, .078, .055), foot * .5); rough = min(1., rough + .1 * run);
+      }
+      #endif
       #endif
       albedo *= ${(l.dim || 1).toFixed(2)};
       #ifdef FLOOR
@@ -170,6 +186,12 @@ function campus(kind, maps, quality, extra = {}) {
         t = textureGrad(matRelief, p, dx * 1.25, dy * 1.25).rgb; mean = .58;
       #endif
         rough = mix(.95, .7, paintwork);
+      #ifdef SOFT
+        // Feet polish the coir and grind dirt into it: where the batters take guard, where the bowlers land, and a fainter line between.
+        vec2 q = vSpot.z > -10.06 ? vSpot.xz : vec2(-vSpot.x, -20.12 - vSpot.z); vec2 guard = (q - vec2(-.52, -1.05)) / vec2(.34, .5), stride = (vSpot.xz - vec2(.7, -19.1)) / vec2(.26, 1.1);
+        float fine = texture2D(cloud, vSpot.xz * .55).r, wide = texture2D(cloud, vSpot.xz * .13 + .4).r, worn = clamp((exp(-dot(guard, guard)) + .8 * exp(-dot(stride, stride)) + .22 * exp(-vSpot.x * vSpot.x * 3.)) * (.25 + 1.3 * fine), 0., 1.);
+        albedo *= (.84 + .28 * wide) * mix(vec3(1.), vec3(.5, .52, .55), worn); rough -= .18 * worn;
+      #endif
       } else if (lawn > .5) {
         vec2 p = vSpot.xz * .5; albedo = raw * vec3(.5, .56, .42) * scan(textureGrad(grass, p, dx * .5, dy * .5).rgb) * (.7 + .6 * textureGrad(grass, p.yx * .13, dx.yx * .065, dy.yx * .065).g);
       #ifdef RICH
@@ -182,6 +204,9 @@ function campus(kind, maps, quality, extra = {}) {
         t = textureGrad(concreteRelief, p, dx * .5, dy * .5).rgb; mean = .52;
       #endif
         rough = mix(rough, .45, paintwork);
+      #ifdef SOFT
+        float stain = texture2D(cloud, vSpot.xz * .085 + .17).r, spot = texture2D(cloud, vSpot.zx * .37).r; albedo *= mix(vec3(.74, .73, .7), vec3(1.07), smoothstep(.22, .7, stain * .7 + spot * .3)); rough -= .12 * smoothstep(.5, .25, stain);       // old water stains
+      #endif
       }
       #ifdef RICH
       vec2 slope = (t.rg * 2. - 1.) * 1.2 * (1. - .5 * paintwork); n = normalize(vec3(slope.x, 1., slope.y)); rough = clamp(rough + (t.b - mean) * .8, .3, 1.);
@@ -197,7 +222,10 @@ function campus(kind, maps, quality, extra = {}) {
       }
       #endif
       #ifdef GLASS
-      albedo *= .35;
+      // vPaint holds three numbers of this pane's own. No two panes sit quite flat, some have a curtain drawn behind them, and after sunset some have a lamp on.
+      vec3 own = vPaint.rgb; float side = abs(n.x) > abs(n.z) ? vSpot.z : vSpot.x, fold = .5 + .5 * sin(side * 34. + 2.5 * sin(side * 6. + own.y * 20.)) * smoothstep(.12, .03, fwidth(side)), drawn = step(.66, own.x), lamp = step(.7, own.y) * smoothstep(.86, 1., glow);
+      n = normalize(n + (own - .5) * .05 + .008 * sin(vSpot.yzx * 5. + own * 9.)); albedo = mix(vec3(.012, .015, .018), mix(vec3(.2, .165, .115), vec3(.1, .12, .11), step(.5, own.z)) * (.5 + .5 * fold), drawn);
+      totalEmissiveRadiance += lamp * vec3(1., .6, .27) * mix(.34, .16 + .22 * fold, drawn);
       #endif
       diffuseColor.rgb = albedo;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
@@ -247,8 +275,8 @@ export class Court {
     for (const t of Object.values(maps)) t.anisotropy = quality.sharp;
     // Each part goes to the graphics chip once, in a list of its own. The file as it is would be sent whole for every kind of number in it.
     const part = (name, Kind, from, n, scaled) => { const all = new Kind(buffer, 0, start / Kind.BYTES_PER_ELEMENT), step = W / Kind.BYTES_PER_ELEMENT, out = new Kind(many * n); for (let i = 0; i < many; i++) for (let k = 0; k < n; k++) out[i * n + k] = all[i * step + from + k]; g.setAttribute(name, new THREE.BufferAttribute(out, n, scaled)); };
-    markHoops(floats, bytes, W, info); part('position', Float32Array, 0, 3); part('uv', Float32Array, 3, 2); part('normal', Int8Array, 20, 3, true); part('hoop', Uint8Array, 23, 1, true); part('paint', Uint8Array, 24, 4, true); part('room', Uint16Array, 14, 2, true); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
-    U.cloud.value = maps.cloud; this.back = []; this.glass = [];
+    markHoops(floats, bytes, W, info); part('position', Float32Array, 0, 3); part('uv', Float32Array, 3, 2); part('normal', Int8Array, 20, 3, true); part('hoop', Uint8Array, 23, 1, true); part('paint', Uint8Array, 24, 4, true); glaze(floats, W / 4, new Uint32Array(buffer, start, info.indices), info.parts, g.attributes.paint.array); part('room', Uint16Array, 14, 2, true); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
+    U.cloud.value = maps.cloud; U.floorSky.value = maps.floorSky; U.courtAt.value.set(info.near[0], info.near[2], 1 / (info.near[1] - info.near[0]), 1 / (info.near[3] - info.near[2])); this.back = []; this.glass = [];
     const materials = info.parts.map((p, i) => { if (p.kind === 'leaf') p = {...p, count: Math.floor(p.count / 6 * quality.leaves) * 6}; g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -20), 120); const all = still(new THREE.Mesh(g, materials)); all.receiveShadow = !!quality.soft; scene.add(all);
     const floor = slab(info.near, .002, campus('plain', maps, quality, {floor: maps.floor, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps, quality, {floor: maps.ground, open: maps.groundSky, rough: .95})));
@@ -295,6 +323,14 @@ export class Court {
   }
   dispose() { this.depth.dispose(); this.env?.dispose(); this.baker?.dispose(); }
 }
+// Gives every window pane three random numbers in place of its paint. Corners in the same place belong to the same pane.
+function glaze(P, F, index, parts, paint) {
+  for (const {kind, start, count} of parts) {
+    if (kind !== 'glass') continue; const up = new Map(), key = i => `${Math.round(P[i * F] * 50)},${Math.round(P[i * F + 1] * 50)},${Math.round(P[i * F + 2] * 50)}`, top = k => { while (up.get(k) !== k) k = up.get(k); return k; };
+    for (let t = start; t < start + count; t += 3) { const [a, b, c] = [0, 1, 2].map(k => { const at = key(index[t + k]); if (!up.has(at)) up.set(at, at); return top(at); }); up.set(b, a); up.set(top(c), a); }
+    for (let t = start; t < start + count; t++) { let n = 7; for (const c of top(key(index[t]))) n = Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0; for (let k = 0; k < 3; k++) paint[index[t] * 4 + k] = (n = Math.imul(n ^ n >>> 13, 1274126177) >>> 0) >>> 11 & 255; }
+  }
+}
 // Writes into a spare byte of each corner whether it belongs to a backboard (.5) or to a post or rim (1).
 function markHoops(P, bytes, B, {walls, rims}) {
   const boards = walls.filter(w => w.kind === 'board'), posts = walls.filter(w => w.kind === 'post'), F = B / 4;
@@ -326,21 +362,24 @@ export class Contact {
   end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; }
 }
 
-// Both sets of stumps and bails, in two draws.
+const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, 1);
+// Both sets of stumps and bails, in two draws. wicket.js moves them.
 export class Wickets {
   constructor(scene) {
     const wood = lit(new THREE.MeshStandardMaterial({color: '#dcb67e', roughness: .5, map: GRAIN.map, normalMap: GRAIN.normalMap})), turned = (points, n) => new THREE.LatheGeometry(points.map(p => new THREE.Vector2(...p)), n), h = STUMPS.height / 2;       // varnished ash, turned on a lathe
-    this.stumps = new THREE.InstancedMesh(turned([[0, -h], [.012, -h], [.0172, -h + .03], [.0178, -.1], [.0178, h - .115], [.0162, h - .11], [.0162, h - .104], [.0178, h - .099], [.0178, h - .085], [.0162, h - .08], [.0162, h - .074], [.0178, h - .069], [.0176, h - .016], [.0155, h - .005], [.011, h - .001], [.0065, h - .004], [0, h - .005]], 18), wood, 6); this.bails = new THREE.InstancedMesh(turned([[0, -.055], [.0036, -.054], [.0042, -.036], [.0068, -.034], [.0076, -.024], [.0058, -.013], [.0082, 0], [.0058, .013], [.0076, .024], [.0068, .034], [.0042, .036], [.0036, .054], [0, .055]], 10), wood, 4); this.parts = [];
-    for (const [end, z] of [0, -COURT.pitch].entries()) { for (const x of [-1, 0, 1]) this.parts.push({mesh: this.stumps, i: end * 3 + x + 1, home: [x * .096, STUMPS.height / 2, z], lie: 0, end}); for (const x of [-.5, .5]) this.parts.push({mesh: this.bails, i: end * 2 + x + .5, home: [x * .096, STUMPS.height + .009, z], lie: Math.PI / 2, end}); }
-    this.o = new THREE.Object3D(); for (const m of [this.stumps, this.bails]) { m.frustumCulled = false; scene.add(live(m)); } this.reset();
+    this.stumps = new THREE.InstancedMesh(turned([[0, -h], [.012, -h], [.0172, -h + .03], [.0178, -.1], [.0178, h - .115], [.0162, h - .11], [.0162, h - .104], [.0178, h - .099], [.0178, h - .085], [.0162, h - .08], [.0162, h - .074], [.0178, h - .069], [.0176, h - .016], [.0155, h - .005], [.011, h - .001], [.0065, h - .004], [0, h - .005]], 18), wood, 6); this.bails = new THREE.InstancedMesh(turned([[0, -.055], [.0036, -.054], [.0042, -.036], [.0068, -.034], [.0076, -.024], [.0058, -.013], [.0082, 0], [.0058, .013], [.0076, .024], [.0068, .034], [.0042, .036], [.0036, .054], [0, .055]], 10), wood, 4); 
+    this.timber = new Timber(); this.m = new THREE.Matrix4(); this.at = new THREE.Vector3(); this.way = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.one = new THREE.Vector3(1, 1, 1); for (const m of [this.stumps, this.bails]) { m.frustumCulled = false; scene.add(live(m)); } this.put();
   }
-  put(p) { this.o.position.set(p.x, p.y, p.z); this.o.rotation.set(p.a, 0, p.lie + p.b); this.o.updateMatrix(); p.mesh.setMatrixAt(p.i, this.o.matrix); p.mesh.instanceMatrix.needsUpdate = true; }
-  reset() { this.down = false; for (const p of this.parts) { [p.x, p.y, p.z] = p.home; p.a = p.b = 0; p.v = null; this.put(p); } }
-  break(x, end = 0) { this.down = true; const way = end ? -1 : 1; for (const p of this.parts) if (p.end === end && !p.v) { const bail = p.mesh === this.bails, k = Math.max(0, 1 - Math.abs(p.x - x) * 6); p.v = [(p.x - x) * 6, bail ? 2.6 : k * 1.3, (bail ? 2 : k * 4.5) * way]; p.w = [bail ? 12 : k * 7, (p.x - x) * 14]; p.low = bail ? .012 : .02 + (1 - k) * .33; } }
-  update(dt) { if (this.down) for (const p of this.parts) if (p.v) { p.v[1] -= 9.81 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt; if (p.y < p.low) { p.y = p.low; p.v[0] *= .5; p.v[1] = 0; p.v[2] *= .5; p.w[0] *= .5; p.w[1] *= .5; } p.a += p.w[0] * dt; p.b += p.w[1] * dt; this.put(p); } }
+  put() {
+    for (const o of this.timber.parts) { const stump = o.lie[1] === 1; (stump ? this.stumps : this.bails).setMatrixAt(o.end * (stump ? 3 : 2) + o.i, this.m.compose(this.at.fromArray(o.p), this.q.setFromUnitVectors(UP, this.way.fromArray(o.u)), this.one)); }
+    this.stumps.instanceMatrix.needsUpdate = this.bails.instanceMatrix.needsUpdate = true;
+  }
+  reset() { this.timber.reset(); this.put(); }
+  strike(end, hits) { this.timber.strike(end, hits); }
+  update(dt) { if (this.timber.update(dt)) this.put(); }
 }
 
-const TRAIL = 12, DUST = 24, LAST = .75;       // LAST: how long dust hangs, in seconds
+const DUST = 24, MARKS = 64, SHUTTER = .6, LAST = .75;       // LAST: how long dust hangs, in seconds. SHUTTER: the share of a frame the camera's shutter is open
 // A leather ball with a raised seam round its middle. The threads and creases are in the picture (tools/make_gear.py).
 function ballShape() {
   const g = sheet(44, 28, (u, v) => { const t = (v - .5) * 2, tilt = -(t * .55 + t * t * t * .45) * Math.PI / 2, up = Math.abs(tilt) * BALL.radius * 1000, r = BALL.radius + (up < 9 ? .0007 * (1 - up / 9) ** .5 - .0004 * Math.exp(-up * up) : 0), a = u * Math.PI * 2; return [Math.sin(a) * Math.cos(tilt) * r, Math.sin(tilt) * r, Math.cos(a) * Math.cos(tilt) * r]; }, (u, v) => { const t = (v - .5) * 2; return [u, .5 + (t * .55 + t * t * t * .45) / 2]; });
@@ -349,19 +388,30 @@ function ballShape() {
 export class Ball {
   constructor(scene, maps) {
     this.mesh = new THREE.Mesh(ballShape(), lit(new THREE.MeshStandardMaterial({map: maps.ball, normalMap: maps.ballRelief, normalScale: new THREE.Vector2(1, -1)}), {packed: true})); scene.add(live(this.mesh));
-    this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(BALL.radius * .8, 6, 5), new THREE.MeshBasicMaterial({color: '#ffe3c0', transparent: true, opacity: .11, depthWrite: false}), TRAIL); this.trail.frustumCulled = false; scene.add(this.trail); this.path = new Float32Array(TRAIL * 3); this.m = new THREE.Matrix4(); this.turn = new THREE.Quaternion(); this.axis = new THREE.Vector3();
+    // What a shutter does to something this quick: a smear as long as the way it goes while the shutter is open, thinning towards its tail.
+    const tail = new THREE.CylinderGeometry(.96, .7, 1, 12, 1, true).translate(0, -.5, 0).rotateX(Math.PI / 2), tone = new Float32Array(tail.attributes.position.count * 4).fill(1); for (let i = 0; i < tone.length / 4; i++) tone[i * 4 + 3] = tail.attributes.position.getZ(i) < -.5 ? 0 : 1; tail.setAttribute('color', new THREE.BufferAttribute(tone, 4));
+    this.smear = new THREE.Mesh(tail, new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: .55, depthWrite: false})); this.smear.material.userData.dye = new THREE.Color('#8c2a20'); this.smear.frustumCulled = false; scene.add(this.smear); this.ahead = new THREE.Vector3(); this.turn = new THREE.Quaternion(); this.axis = new THREE.Vector3();
     const g = new THREE.BufferGeometry(); this.dust = new Float32Array(DUST * 3); this.fly = new Float32Array(DUST * 3); g.setAttribute('position', new THREE.BufferAttribute(this.dust, 3)); this.puffs = new THREE.Points(g, new THREE.PointsMaterial({map: softSpot(), size: .07, transparent: true, opacity: 0, depthWrite: false})); this.puffs.frustumCulled = false; this.puffs.visible = false; this.puffs.material.userData.dye = new THREE.Color('#d9c3a0'); scene.add(this.puffs);
+    // The red the leather leaves where it lands. It stays for the innings.
+    this.marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({map: this.puffs.material.map, transparent: true, opacity: .42, depthWrite: false}), MARKS); this.marks.material.userData.dye = new THREE.Color('#5e2018'); this.marks.frustumCulled = false; this.marks.renderOrder = 1; this.m = new THREE.Matrix4(); scene.add(this.marks); this.wipe();
   }
-  clear() { this.n = 0; this.trail.count = 0; this.mesh.rotation.set(0, .5, Math.PI / 2 - .2); }       // held with the seam upright
+  wipe() { this.marks.count = this.made = 0; }
+  // v: how it leaves the ground. It skids a little, so the mark is longer than it is wide.
+  mark(at, v, force) {
+    const fast = Math.hypot(v[0], v[2]), long = .045 + Math.min(.11, fast * .004), wide = .035 + Math.min(.015, force * .002), i = this.made++ % MARKS; if (at[1] > BALL.radius + .1) return;
+    this.m.makeRotationY(Math.atan2(v[0], v[2])).scale(this.ahead.set(wide * 1.6, 1, long * 1.6)).setPosition(at[0], .006, at[2]); this.marks.setMatrixAt(i, this.m); this.marks.count = Math.min(MARKS, this.made); this.marks.instanceMatrix.needsUpdate = true;
+  }
+  clear() { this.smear.visible = false; this.mesh.rotation.set(0, .5, Math.PI / 2 - .2); }       // held with the seam upright
   // Dust off the ground: low and wide, more of it when the ball lands harder.
   puff(at, force) {
     const hard = Math.min(1, force / 7); for (let i = 0; i < DUST; i++) { const a = i * 2.4, s = (.35 + i % 5 * .2) * hard; this.dust.set([at[0], at[1] - BALL.radius + .03, at[2]], i * 3); this.fly.set([Math.cos(a) * s, (.25 + i % 4 * .22) * hard, Math.sin(a) * s], i * 3); }
     this.age = 0; this.thick = .2 + .3 * hard; this.puffs.visible = true;
   }
-  place(p, spin, dt, eye, moving) {
+  // v: its speed, if it is free.
+  place(p, spin, dt, eye, moving, v) {
     const m = this.mesh; m.position.set(p[0], p[1], p[2]); m.scale.setScalar(moving ? 1 + Math.max(0, m.position.distanceTo(eye) - 8) * .05 : 1);       // a little bigger far away, or a phone shows two pixels
     if (spin) { const s = Math.hypot(spin[0], spin[1], spin[2]); if (s > .1) m.quaternion.premultiply(this.turn.setFromAxisAngle(this.axis.set(spin[0] / s, spin[1] / s, spin[2] / s), s * dt)); }
-    if (moving) { this.path.copyWithin(3, 0, (TRAIL - 1) * 3); this.path[0] = p[0]; this.path[1] = p[1]; this.path[2] = p[2]; this.n = Math.min(TRAIL, this.n + 1); for (let i = 0; i < this.n; i++) { const k = m.scale.x * (1 - i / TRAIL); this.m.makeScale(k, k, k).setPosition(this.path[i * 3], this.path[i * 3 + 1], this.path[i * 3 + 2]); this.trail.setMatrixAt(i, this.m); } this.trail.instanceMatrix.needsUpdate = true; this.trail.count = this.n; }
+    const fast = v ? Math.hypot(v[0], v[1], v[2]) : 0, long = fast * Math.min(dt, 1 / 30) * SHUTTER, o = this.smear; if (o.visible = moving && long > BALL.radius) { const r = BALL.radius * m.scale.x; o.position.copy(m.position); o.quaternion.setFromUnitVectors(AHEAD, this.ahead.set(v[0] / fast, v[1] / fast, v[2] / fast)); o.scale.set(r, r, long + r); }
     if (this.puffs.visible) {
       this.age += dt; const o = this.puffs.material, k = this.age / LAST, slow = Math.exp(-dt * 2.5); if (k >= 1) this.puffs.visible = false; o.opacity = this.thick * Math.max(0, 1 - k) ** 1.5; o.size = .05 + .2 * Math.sqrt(k);
       for (let i = 0; i < DUST * 3; i++) { this.fly[i] *= slow; this.dust[i] += this.fly[i] * dt; } this.puffs.geometry.attributes.position.needsUpdate = true;

@@ -6,6 +6,8 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 
 - Rules: one engine (`src/rules.js`) for scoring, extras, ten kinds of dismissal, free hits, strike, bowler limits, innings, chases, ties and Super Overs. Campus rules and standard rules are both settings of it.
 - Physics: drag, swing, spin (Magnus), seam, bounce by surface, rolling, and contact with the moving bat, the body, stumps, walls, boards and rims, at 240 steps a second.
+- Stumps and bails are rigid bodies: the ball gives them exactly the push it loses, a stump stays in its base if the blow is light, and a bail stays on while both its stumps stand. The bowler's stumps and the umpire stop a ball too.
+- Nothing but replays runs slow. There is no pause on the hit and no slow motion for a six.
 - Teams: five a side with a keeper, field settings, chasing, throwing, run-outs, stumpings, a running partner and a computer side that bats and bowls.
 - Modes: Quick Match, Tournament, Run Chase, Six Challenge, Time Challenge, Practice, Custom Match.
 - A match is saved after every ball and carried on from the menu. The solo modes aren't.
@@ -21,9 +23,11 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - No Duckworth-Lewis-Stern. It never rains here, and the current tables aren't public.
 - No online features. `docs/ONLINE.md` lists what they need.
 - Tournament matches between two computer sides are worked out from a score model, not played ball by ball.
-- Sound comes from the left or right in fixed versions, because expo-audio can't pan.
+- On phones sound comes from the left or right in fixed versions, because expo-audio can't pan. Browsers have full 3D sound, with echoes worked out from the court's walls.
+- All sounds are made in code, not recorded, so the bat and the crowd aren't as rich as real ones.
+- Falling stumps don't knock into each other or into players, and the umpire doesn't duck.
 - Commentary uses the phone's own voice, so it sounds different on each phone.
 - There are three body models. Fielders share one and differ by kit, number and skin.
-- No compressed textures, because expo-gl has no loader for them, and no motion blur. Phones don't get the soft background in replays: reading depth through expo-gl hasn't been tried on one.
+- No compressed textures, because expo-gl has no loader for them. Only the ball has motion blur. Phones don't get the soft background in replays or the shade where surfaces meet: reading depth through expo-gl hasn't been tried on one.
 - Players don't have moving faces or simulated cloth. The shirt only ripples in the wind.
 - The frame rate still has to be checked on a real mid-range Android phone. The emulator draws in software, so it can't tell.

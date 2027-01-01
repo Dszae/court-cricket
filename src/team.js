@@ -1,7 +1,7 @@
 // A whole side in the field, and two batters who really run. It answers the same questions as the lone bowler in fielder.js.
 // Runs are what the batters complete, throws fly like any other ball, and a run out needs the stumps broken with nobody home.
 import {AIR, BALL, BETWEEN as B, COURT, ONE_HAND, RUN, STUMPS} from './config.js';
-import {bodyAt, clamp} from './physics.js';
+import {bodyAt, clamp, knock} from './physics.js';
 import {EDGE, LATE, coast, foresee, ground, intercept, reachAt, sureness, walk} from './fielder.js';
 
 export const RUNWAY = COURT.pitch - 2 * COURT.crease;       // from crease to crease
@@ -15,7 +15,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   const at = {bowler: [.55, -16.4], keeper: [.35, 1.9], ...FIELDS[setting].spots};
   const men = Object.entries(at).map(([role, p], i) => ({role, name: names[i] || role, p: [...p], home: [...p], v: 0, face: Math.atan2(-p[0], -1.4 - p[1]), mode: 'watch', goal: null, gap: 9, ready: 0, luck: 1, low: 1}));
   const t = {team: true, men, ran: 0, holder: null, out: null, running: false, back: false, asked: null, runners: [{at: 0, v: 0, dir: 0}, {at: RUNWAY, v: 0, dir: 0}], start, rethink, step, judge, call, luck: .5}, [bowler, keeper] = men, [striker, other] = t.runners;
-  let base = 0, rested = 0, awaiting = Infinity, was = null, dropped = false;
+  let base = 0, rested = 0, awaiting = Infinity, quiet = 0, was = null, dropped = false;
   const near = (a, b) => ground(a, b) < 1.7, pickup = () => B.pickup * (1.35 - skill.hands * .5);
 
   function start(d) { base = d.time; rested = d.time + B.start; for (const m of men) { m.ready = Math.max(m.ready, d.time + (m === keeper ? d.from === 'bat' ? skill.react * .35 : 0 : skill.react)); m.luck = random(); } t.luck = men[0].luck; rethink(d); }
@@ -57,8 +57,8 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
     // Whoever has wandered goes back behind his line.
     striker.at = t.ran % 2 ? striker.at : Math.min(striker.at, d.out()); const o = t.ran % 2 ? 0 : RUNWAY; other.at += clamp(o - other.at, -3 * dt, 3 * dt);
   }
-  // Breaks the stumps at one end. Out if neither batter is home there: the one nearer to it goes, Law 38.
-  function smash(end, d, events, x = .1) { events.push({kind: 'stumps', end, x}); if (d.result || t.out || t.runners.some(r => home(r, end))) return; const gap = r => end === 'near' ? r.at : RUNWAY - r.at; t.out = {how: 'runout', who: gap(striker) < gap(other) ? 'striker' : 'other', end, by: t.holder?.name || t.thrower?.name}; }
+  // Breaks the stumps at one end. hits: what a ball did to them, and nothing if a glove took the bails off. Out if neither batter is home there: the one nearer to it goes, Law 38.
+  function smash(end, d, events, hits) { events.push({kind: 'stumps', end, hits}); if (d.result || t.out || t.runners.some(r => home(r, end))) return; const gap = r => end === 'near' ? r.at : RUNWAY - r.at; t.out = {how: 'runout', who: gap(striker) < gap(other) ? 'striker' : 'other', end, by: t.holder?.name || t.thrower?.name}; }
 
   function hurl(m, end, d) {
     const aim = [(random() - .5) * .1, .42, STUMP[end]], from = [m.p[0] + Math.sin(m.face) * .3, 1.75, m.p[1] + Math.cos(m.face) * .3], flat = Math.hypot(aim[0] - from[0], aim[2] - from[2]), speed = RUN.throwing * (.75 + skill.hands * .25), time = flat / speed, off = (random() + random() - 1) * .075 * (1.35 - skill.hands), a = Math.atan2(aim[0] - from[0], aim[2] - from[2]) + off;
@@ -85,8 +85,8 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
     if (d.result) return;
     if (t.holder) return hold(d, events);
     // A throw or a deflection onto either set of stumps.
-    if (d.handled && was) for (const end of ['near', 'far']) { const z = STUMP[end]; if ((was[2] - z) * (ball[2] - z) <= 0 && was[2] !== ball[2] && Math.abs(ball[0]) < STUMPS.half + BALL.radius && ball[1] < STUMPS.height + BALL.radius) { smash(end, d, events, ball[0]); d.ball.v = d.ball.v.map((v, i) => i === 1 ? 1 : v * .35); awaiting = Infinity; rethink(d); } }
-    was = [...ball]; if (d.time > awaiting) { awaiting = Infinity; rethink(d); }
+    if (d.handled && was && !(d.time < quiet)) for (const end of ['near', 'far']) { const z = STUMP[end]; if ((was[2] - z) * (ball[2] - z) <= 0 && was[2] !== ball[2] && Math.abs(ball[0]) < STUMPS.half + BALL.radius && ball[1] < STUMPS.height + BALL.radius) { quiet = d.time + .4; smash(end, d, events, knock(d.ball, z)); awaiting = Infinity; rethink(d); break; } }       // quiet: the ball may spin back over the same line
+    was = [...d.ball.p]; if (d.time > awaiting) { awaiting = Infinity; rethink(d); }
     if (d.hit && d.time - d.hitAt < .12) return;
     const flying = !d.landed && !d.touched && d.from === 'bat';
     for (const m of men) {
@@ -100,7 +100,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   // What to do with the ball in hand: break the stumps, run it in, or throw.
   function hold(d, events) {
     const m = t.holder, age = d.time - m.gotAt; m.windup = undefined; if (d.caught || t.out) return;
-    if (d.from === 'bye' && m === keeper && !t.running && !t.ran && d.charge && near(m.p, ENDS.near) && age > .12 + (1 - skill.hands) * .5) { if (d.out() > .55 && !t.tried) { events.push({kind: 'stumps', end: 'near', x: .1}); t.out = {how: 'stumped', who: 'striker', end: 'near', by: m.name}; } t.tried = true; return; }
+    if (d.from === 'bye' && m === keeper && !t.running && !t.ran && d.charge && near(m.p, ENDS.near) && age > .12 + (1 - skill.hands) * .5) { if (d.out() > .55 && !t.tried) { events.push({kind: 'stumps', end: 'near'}); t.out = {how: 'stumped', who: 'striker', end: 'near', by: m.name}; } t.tried = true; return; }
     if (!t.running) return; const end = worst(d);
     if (near(m.p, ENDS[end])) { if (age > B.stump && !t.smashed) { t.smashed = d.time; smash(end, d, events); } return; }
     m.windup = age - pickup();       // below 0: the seconds until he lets go, for his arm and feet

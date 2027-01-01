@@ -8,7 +8,7 @@ import {ballShadow} from '../src/scene.js';
 import {seeded} from '../src/brain.js';
 import {mySide, newCup, rival} from '../src/cup.js';
 import {empty, repair} from '../src/career.js';
-import {FREEZE, QUALITY, SWING} from '../src/config.js';
+import {QUALITY, SWING} from '../src/config.js';
 import {file, json} from './help.mjs';
 
 const buffer = f => { const b = readFileSync(file(f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, bodies = ['batter', 'bowler', 'umpire'];
@@ -49,11 +49,10 @@ test('a replay shows exactly the ball that was played', () => {
   }
   assert.ok(again.length >= 2, `${again.length} replays`); assert.deepEqual(again, live.slice(0, again.length));
 });
-test('a hard clean hit holds the ball on the bat for a moment, and a defended one does not', () => {
+test('the game runs at true speed through a hard hit and a six, and only replays are slow', () => {
   const hit = shot => { let e; const m = open(9, (kind, d) => { if (kind === 'bat' && m.phase === 'ball') e ??= d; }); m.start({mode: 'practice', level: 'beginner'}); for (let i = 0; !e && i < 2000; i++) { const d = m.delivery; if (m.phase === 'ball' && d.swungAt === null && d.time >= d.ideal.t - SWING.lead) m.swing(shot); m.update(1 / 60); } return {m, e}; };
-  const {m, e} = hit({aim: 0, loft: true, power: 1}), from = m.delivery.time; assert.ok(e.force > FREEZE.force && e.middle > FREEZE.middle); assert.ok(from - m.delivery.hitAt < .01, 'stopped at the bat');
-  for (let i = 0; i < 4; i++) m.update(1 / 60); assert.ok(m.delivery.time - from < .02, 'held'); for (let i = 0; i < 4; i++) m.update(1 / 60); assert.ok(m.delivery.time - from > .04, 'let go'); assert.equal(m.still, 0);
-  assert.equal(hit({defend: true}).m.still, 0);
+  const {m, e} = hit({aim: 0, loft: true, power: 1}), from = m.delivery.time; assert.ok(e.force > 25 && e.middle > .8);
+  for (let i = 1; i <= 60; i++) { m.update(1 / 60); assert.ok(Math.abs(m.delivery.time - from - i / 60) < .006, `${m.delivery.time - from} s after ${i} frames`); }
 });
 test('letting go late is a no-ball, and a clean release is the most accurate', () => { assert.equal(judgeRelease(LETGO + .09).noball, true); assert.equal(judgeRelease(LETGO + .05).noball, false); assert.ok(judgeRelease(LETGO).wild < judgeRelease(LETGO - .05).wild && judgeRelease(LETGO - .05).wild < judgeRelease(LETGO - .3).wild); assert.ok(judgeRelease(null).wild > 2); });
 

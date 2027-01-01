@@ -53,7 +53,7 @@ function rebound(b) {
   const up = Math.max(b.v[1] * .5, 2), t = (up + Math.sqrt(up * up + 2 * AIR.gravity * b.p[1])) / AIR.gravity; b.v = [clamp(b.v[0], (-5 - b.p[0]) / t, (5 - b.p[0]) / t), up, Math.max(b.v[2], 13 / t)]; b.spin = [0, 0, 0];
 }
 const FOAM = [[-COURT.net, PADS.gate[0]], [PADS.gate[1], COURT.net]].map(([x0, x1]) => ({a: [x0, -PADS.z], b: [x1, -PADS.z], top: PADS.high, bounce: .2, kind: 'pad'}));
-export function makeWorld({walls = [], steps = [], rims = [], roofs = []} = {}) {
+export function makeWorld({walls = [], steps = [], rims = [], roofs = [], people = []} = {}) {       // people: whoever stands still on the court, as upright cylinders
   const solid = [...walls, ...FOAM].map(w => { const d = [w.b[0] - w.a[0], w.b[1] - w.a[1]], l = Math.hypot(...d); return {...w, l, u: [d[0] / l, d[1] / l]}; });
   // Ball against the hoop's ring. It is thin, so the way since the last step is checked in small pieces.
   function hoop(b, from) {
@@ -91,6 +91,10 @@ export function makeWorld({walls = [], steps = [], rims = [], roofs = []} = {}) 
     }
     if (Math.abs(b.p[0]) < 3.5 && b.p[2] < 1 && b.p[2] > -20.8) return event;       // nothing solid stands on the pitch
     event = hoop(b, from) || event;
+    for (const o of people) {
+      const x = b.p[0] - o.x, z = b.p[2] - o.z, away = Math.hypot(x, z), deep = o.r + BALL.radius - away; if (b.p[1] > o.top || deep <= 0 || away < 1e-6) continue;
+      const n = [x / away, 0, z / away]; b.p = add(b.p, n, deep); const force = impact(b, n, .12, .4); if (force > .5) event = {kind: 'wall', what: 'person', force};
+    }
     for (const w of solid) {
       if (b.p[1] > w.top || b.p[1] < (w.bottom ?? -1)) continue;
       const s0 = (from[0] - w.a[0]) * -w.u[1] + (from[2] - w.a[1]) * w.u[0], s1 = (b.p[0] - w.a[0]) * -w.u[1] + (b.p[2] - w.a[1]) * w.u[0];
@@ -238,6 +242,19 @@ function meet(b, plan, s) {
 }
 
 // ---- Wickets the ball decides ----
+// The ball meets the stumps that stand at z = end. Each one it touches takes a push, and the ball loses as much. Returns those pushes, for wicket.js.
+// A stump hit away from its middle turns as well as moves, so up there and down there it acts lighter.
+export function knock(b, end) {
+  const way = Math.sign(b.v[2]) || 1, reach = BALL.radius + STUMPS.radius, hits = [], from = [...b.p]; b.swing = 0; b.rolling = false;
+  if (from[1] > STUMPS.height) { b.v = scale(b.v, .97); return hits; }       // over the top, through the bails
+  for (const i of [0, 1, 2].sort((p, q) => Math.abs(from[0] - (p - 1) * STUMPS.gap) - Math.abs(from[0] - (q - 1) * STUMPS.gap))) {
+    const x = (i - 1) * STUMPS.gap, side = (from[0] - x) / reach; if (Math.abs(side) >= 1) continue;
+    const n = [side, 0, -way * Math.sqrt(1 - side * side)], arm = from[1] - STUMPS.height / 2, was = b.v, m = STUMPS.mass;
+    if (!impact(b, n, .35, .25, [0, 0, 0], 1 / (1 / m + 12 * arm * arm / (m * STUMPS.height ** 2)))) continue;
+    if (!hits.length) b.p = [x + n[0] * reach, from[1], end + n[2] * reach]; hits.push({i, y: from[1], push: scale(add(was, b.v, -1), BALL.mass)});
+  }
+  return hits;
+}
 // Leg before, Law 36. was: the ball as it met the body. pitched: where it bounced across the pitch, or null.
 export function legBefore(was, pitched, offered) {
   const line = STUMPS.half + BALL.radius, x = was.p[0];
@@ -265,21 +282,26 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
   }
   function stepOut() { if (d.swungAt === null && d.time < .2) d.charge = true; return d.charge; }
   function out() { if (!d.charge) return 0; const s = d.moment(); return STRIDE_OUT * smooth((d.time - .1) / .5) * (1 - smooth(((s ?? d.time - ideal.t) - .5) / .8)); }
+  d.ahead = () => spare;       // time already asked for that doesn't fill a step yet
   d.moment = () => d.plan ? d.time - d.swungAt - d.plan.lead : null;       // the s of batAt
   const finish = (kind, runs = 0, why = '', how = '', more) => { d.result = {kind, runs, why, how, ...more}; };
   const wicket = (how, why, more) => finish('out', 0, why, how, {out: {how, who: 'striker', end: 'near', ...more}});
   const open_ = from => { d.live = d.time; d.from = from; field.start(d); };
   // Did the ball go through the batter's stumps in this step?
   function crossing() { const [x, y, z] = ball.p; return z > -.02 && z - ball.v[2] * STEP <= -.02 && Math.abs(x) < STUMPS.half + BALL.radius && y < STUMPS.height + BALL.radius; }
-  const spill = () => { ball.v = [ball.v[0] * .4 + (ball.p[0] || .1) * 3, 1.2, ball.v[2] * .35]; };
+  // A hit on its way past the bowler's stumps doesn't go through them.
+  function stray(z0, events) {
+    const [x, y, z] = ball.p, end = -COURT.pitch; if (d.strayed || d.handled || d.held || d.live === null || (z0 - end) * (z - end) > 0 || z0 === z || Math.abs(x) >= STUMPS.half + BALL.radius || y >= STUMPS.height + BALL.radius) return;
+    d.strayed = true; events.push({kind: 'stumps', end: 'far', hits: knock(ball, end), stray: true}); field?.rethink(d);
+  }
   function judge() {
     const [x, y, z] = ball.p;
     if (team ? !d.handled && crossing() : !d.hit && crossing()) {
-      if (!d.broken) { d.broken = true; spill(); if (!d.safe) { d.bowled = true; return wicket('bowled', d.hit ? 'Played on' : 'Bowled'); } }
+      if (!d.broken) { d.broken = true; d.smash = knock(ball, 0); if (!d.safe) { d.bowled = true; return wicket('bowled', d.hit ? 'Played on' : 'Bowled'); } }
     }
     if (!d.hit && d.live === null) {
       if (z > -.02 && z - ball.v[2] * STEP <= -.02) d.wide = d.padded === null && (team || d.swungAt === null) && (Math.abs(x) > .89 || y > 1.9);
-      if (team) { if (d.padded !== null || z > .2) open_(d.padded !== null ? 'legBye' : 'bye'); else return; }
+      if (team) { if (d.padded !== null || z > .2 || d.broken) open_(d.padded !== null ? 'legBye' : 'bye'); else return; }
       else {
         if (d.padded !== null && (z > 1.2 || d.time - d.padded > .5)) return finish('dot', 0, 'Hit the body');       // it may still roll on to the stumps
         if (z > 1.2) { if (d.wide) finish('wide', rules.wides ? 1 : 0, 'Wide ball'); else finish('dot', 0, d.swungAt === null ? 'Left alone' : 'Missed'); }
@@ -311,7 +333,7 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
         for (let i = 0; i < FINE && !event; i++) { const e = world.advance(ball, STEP / FINE); if (e) { events.push(e); if (e.kind === 'ground') d.pitched ??= ball.p[0]; } event = meet(ball, d.plan, s + (i + 1) * STEP / FINE); }
         if (event) { d.hit = event; d.hitAt = d.time; d.live = d.time; d.from = 'bat'; event.carry = carry(ball); events.push(event); field?.start(d); }
       } else {
-        event = world.advance(ball);
+        const z0 = ball.p[2]; event = world.advance(ball); stray(z0, events);
         if (event) { events.push({...event, at: [...ball.p]}); if (d.hit || d.live !== null) { if (event.kind === 'ground') d.landed = true; else { d.touched = true; d.glass ||= event.what === 'board'; field?.rethink(d); } } else if (event.kind === 'ground') d.pitched ??= ball.p[0]; }
       }
       const struck = event?.kind === 'bat' || d.handled ? null : strike(ball, d.plan, s, way);
@@ -320,7 +342,7 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
         if (d.hit || d.live !== null) field?.rethink(d);
         else if (d.padded === null) { d.padded = d.time; if (team && rules.lbw && !d.safe && !d.result && legBefore(struck.was, d.pitched, !!d.plan)) { wicket('lbw', 'Leg before wicket'); Object.assign(d.result, {noball, from: 'bat'}); events.push({...d.result, kind: 'result', outcome: 'out'}); } }
       }
-      if (team && d.plan && !d.safe && !d.result && s > -d.plan.lead && s < SWING.follow && clips(d.plan, s)) { d.broken = true; wicket('hitwicket', 'Hit wicket'); Object.assign(d.result, {noball, wide: false, from: 'bat'}); events.push({...d.result, kind: 'result', outcome: 'out'}); }
+      if (team && d.plan && !d.safe && !d.result && s > -d.plan.lead && s < SWING.follow && clips(d.plan, s)) { d.broken = true; d.smash = null; wicket('hitwicket', 'Hit wicket'); Object.assign(d.result, {noball, wide: false, from: 'bat'}); events.push({...d.result, kind: 'result', outcome: 'out'}); }
       d.time += STEP;
       if (d.live !== null || team) field?.step?.(d, STEP, events);
       conclude(events);
