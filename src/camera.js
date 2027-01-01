@@ -12,8 +12,8 @@ export class Director {
   update(dt, m) {
     const d = m.delivery, hit = d?.hit, tall = this.camera.aspect < 1, narrow = clamp(1.6 - this.camera.aspect, 0, 1), team = m.fielder?.team ? m.fielder : null; let eye, look, fov, pace = 5;
     // The moment after the ball has its own places to stand: behind the stumps, out by the rope, or low with the ball going over.
-    const since = m.now - m.done, near = m.phase === 'result' && !!m.star && since > m.star.after, ball = d?.ball.p, scene = near ? 'star' : m.phase !== 'result' || !d ? '' : m.fell && m.how === 'bowled' && since > .25 ? 'wicket' : m.sign === 'four' && since > .1 ? 'rope' : m.sign === 'six' && since > .1 ? 'six' : '';
-    if (scene !== this.scene) { this.scene = scene; this.cut = true; this.side = ball ? clamp(ball[0], -5, 5) : 0; } this.focus = 0;
+    const since = m.now - m.done, near = m.phase === 'result' && !!m.star && since > m.star.after, ball = d?.ball.p, scene = near ? 'star' : m.up ? 'six' : m.phase !== 'result' || !d ? '' : m.fell && m.how === 'bowled' && since > .25 ? 'wicket' : m.sign === 'four' && since > .1 ? 'rope' : m.sign === 'six' || this.scene === 'six' ? 'six' : '';
+    if (scene !== this.scene) { this.scene = scene; this.cut = true; this.from = m.now; this.side = ball ? clamp(ball[0], -5, 5) : 0; } this.focus = 0;
     if (m.phase === 'menu' || m.phase === 'over') { const a = m.now * .07; eye = V(2.9 + Math.sin(a) * .4, 1.55, -4.0 + Math.cos(a) * .3); look = V(-.35, tall ? .62 : .95, -1.0); fov = tall ? 50 : 34; }
     else if (m.phase === 'break' || m.phase === 'choose') { const a = m.now * .06; eye = V(5.6 + Math.sin(a), 5.2, -20.5 + Math.cos(a)); look = V(-2.5, 1.2, -6); fov = tall ? 62 : 46; }
     else if (m.phase === 'intro') { const t = clamp((m.now - m.done) / TOUR_TIME, 0, .999) * 3, i = Math.floor(t), k = ease(t - i), at = list => V(lerp(list[i][0], list[i + 1][0], k), lerp(list[i][1], list[i + 1][1], k), lerp(list[i][2], list[i + 1][2], k)); eye = at(TOUR); look = at(AIMS); fov = tall ? 58 : 44; pace = 3; }
@@ -21,7 +21,7 @@ export class Director {
     else if (near) { const s = m.star.at(), a = s.face + .35 + (m.now - m.done) * .12, far = tall ? 3 : 2.6; eye = V(clamp(s.x + Math.sin(a) * far, -7.6, 7.4), 1.62, s.z + Math.cos(a) * far); look = V(s.x, tall ? 1.25 : 1.4, s.z); fov = (tall ? 52 : 36) - Math.min(4, (since - m.star.after) * 2); this.focus = 1; }
     else if (scene === 'wicket') { eye = V(.95, .62, 1.75 - since * .12); look = V(-.05, .62, -1.2); fov = tall ? 62 : 44; this.focus = .6; }
     else if (scene === 'rope') { const s = this.side; eye = V(s + (s > 0 ? -2.1 : 2.1), 1.75, -26.4); look = V(lerp(ball[0], s, .3), clamp(ball[1] * .7, .25, 3), Math.max(-24.6, ball[2])); fov = tall ? 64 : 52; }
-    else if (scene === 'six') { eye = V(2.3, 1.1, 1.4); look = V(ball[0] * .9, clamp(ball[1], 1.4, 12), Math.min(ball[2], -9)); fov = (tall ? 52 : 40) - Math.min(9, since * 7); }
+    else if (scene === 'six') { eye = V(2.3, 1.1, 1.4); look = V(ball[0] * .9, clamp(ball[1], 1.4, 12), Math.min(ball[2], -9)); fov = (tall ? 52 : 40) - Math.min(9, (m.now - this.from) * 7); }
     else if (m.phase === 'replay') {
       const p = d.ball.p, s = d.plan ? d.moment() : 0, away = ease((s - .12) / .5);
       if (m.shot === 'catch') { const f = (d.held && team?.holder || team?.chaser || team?.holder || m.fielder).p || [0, -16]; eye = V(clamp(f[0] + (f[0] > 0 ? -3.4 : 3.4), -7.4, 7.2), 1.5, Math.min(f[1] + 3.6, 3.6)); look = V(f[0], clamp(p[1] * .7, .9, 2.4), f[1]); fov = tall ? 56 : 38; this.focus = .8; }

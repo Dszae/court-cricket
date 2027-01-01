@@ -84,6 +84,11 @@ test('sixes, fours and broken stumps each get their own camera', () => {
   const seen = new Set(), watch = {each: m => { if (m.phase === 'result') for (let i = 0; i < 12; i++) m.update(1 / 30); seen.add(m.view.scene); assert.ok([m.view.eye.x, m.view.eye.y, m.view.eye.z, m.view.camera.fov].every(Number.isFinite)); }};
   for (const [seed, late] of [[7, 0], [8, .03], [9, .4]]) play({mode: 'time', level: 'beginner'}, {seed, late, ...watch, limit: 6000}); for (const s of ['six', 'rope', 'wicket']) assert.ok(seen.has(s), `never saw ${s}, only ${[...seen]}`);
 });
+test('a six is called only once the ball has come down', () => {
+  let sixes = 0, seconds; const told = []; const m = open(7, (kind, d) => { if (kind !== 'result') return; told.push(d); if (!d.six) return; sixes++; const {ball, held} = m.delivery; assert.ok(held || ball.rolling || ball.bounces > 0 || ball.p[2] < -27.2 && ball.p[1] < 1.9, `called in the air at ${ball.p}`); }); m.start({mode: 'time', level: 'beginner'});
+  let flying = 0; for (let i = 0; i < 9000 && m.phase !== 'over'; i++) { const d = m.delivery; if (m.phase === 'ball' && d.swungAt === null && d.time >= d.ideal.t - SWING.lead) m.swing({aim: 0, loft: true, power: 1}); const up = m.up; seconds = m.innings.seconds; m.update(1 / 60); if (up && m.up) { flying++; assert.equal(m.phase, 'ball'); assert.equal(m.view.scene, 'six'); assert.equal(m.innings.seconds, seconds, 'the clock waits'); } }
+  assert.ok(sixes > 2 && flying > sixes * 10, `${sixes} sixes, ${flying} frames`); assert.equal(m.innings.sixes, sixes); assert.equal(m.innings.balls, told.filter(r => r.kind !== 'wide').length);
+});
 test('a match closed part way carries on from there, and a broken one is dropped', () => {
   const options = {teams: teams(), first: 1, overs: 1, level: 'beginner', rules: 'campus'}, saves = play({mode: 'quick', ...options}).told.filter(([k]) => k === 'score').map(([, d]) => JSON.stringify({...empty(), game: {mode: 'quick', options, game: d.game}})); assert.ok(saves.length > 12);
   for (const [n, text] of saves.entries()) {
