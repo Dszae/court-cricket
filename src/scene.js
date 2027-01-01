@@ -8,6 +8,10 @@ import {Timber} from './wicket.js';
 
 export const live = o => { o.traverse(m => { m.castShadow = m.receiveShadow = true; }); return o; };       // what moves
 export const still = o => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
+// How the camera answers to light. AgX lets bright colours pale the way film does, where the usual ACES curve turns skin orange and cloth neon. It comes out flat, so some contrast goes back in.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
+  color = AgXToneMapping( color ); float light = dot( color, vec3( .2126, .7152, .0722 ) ); return clamp( mix( vec3( light ), color, 1.22 ) * pow( max( light, 1e-4 ) / .2, .3 ), 0., 1. );
+}`);
 const color = v => new THREE.Color(v[0], v[1], v[2]);
 
 // One set of values for everything that is lit.
@@ -40,7 +44,7 @@ const AROUND = `
 uniform vec3 skyColor; uniform sampler2D floorSky; uniform vec4 courtAt;
 vec3 around(HemisphereLight h, vec3 n) {
   vec3 w = inverseTransformDirection(n, viewMatrix); vec2 to = vSpot.xz + w.xz * (.2 + .5 * clamp(vSpot.y, 0., 2.)); float open = texture2D(floorSky, clamp((to - courtAt.xy) * courtAt.zw, .01, .99)).r;
-  vec3 paint = abs(to.x) < 1.36 && to.y < 1.25 && to.y > -21.37 ? vec3(.175, .11, .058) : vec3(.15, .14, .122);
+  vec3 paint = abs(to.x) < 1.36 && to.y < 1.25 && to.y > -21.37 ? vec3(.155, .118, .082) : vec3(.15, .14, .122);
   return mix(PI * (skyColor * .22 * open + sunColor * paint * sunlit(vec3(to.x, .02, to.y), vec3(0., 1., 0.))), h.skyColor * mix(open, 1., max(w.y, 0.)), .5 + .5 * w.y);
 }`;
 // Gives three's own materials the campus's shadows and, on Lambert ones, a shine. gloss: 0 to 1.
@@ -53,23 +57,28 @@ vec3 bump = vec3((cut.rg * 2. - 1.) * normalScale, 0.); bump.z = sqrt(max(1. - d
 export function lit(m, {gloss = 0, model = null, packed = false, soft = false, fine = false} = {}) {
   if (fine && model) m.alphaToCoverage = true;
   m.onBeforeCompile = s => {
-    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'soften', 'sunColor', 'glow', 'skyColor', 'floorSky', 'courtAt']) s.uniforms[k] = U[k]; if (model) s.uniforms.relief = {value: model};
+    for (const k of ['sunMatrix', 'sunDepth', 'sunSize', 'soften', 'sunColor', 'glow', 'skyColor', 'floorSky', 'courtAt', 'cloud']) s.uniforms[k] = U[k]; if (model) s.uniforms.relief = {value: model};
     s.vertexShader = `varying vec3 vSpot; varying float vGloss; ${model ? 'attribute float gloss;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvec4 spot = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nspot = instanceMatrix * spot;\n#endif\nvSpot = (modelMatrix * spot).xyz; vGloss = ${model ? 'gloss' : gloss.toFixed(2)};`);
-    if (model) { s.uniforms.time = U.time; s.vertexShader = 'uniform float time;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nif (gloss < .002) transformed += normal * (sin(position.y * 31. + time * 5.3) * sin(position.x * 27. - time * 3.9 + position.z * 19.) + .5 * sin(position.y * 13. - time * 8.)) * .0024 * smoothstep(.85, 1.02, position.y) * (1. - smoothstep(1.3, 1.42, position.y));       // the loose lower half of a shirt stirs in the wind`); }
+    if (model) { s.uniforms.time = U.time; s.vertexShader = 'uniform float time; varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = position;\nif (gloss < .002) transformed += normal * (sin(position.y * 31. + time * 5.3) * sin(position.x * 27. - time * 3.9 + position.z * 19.) + .5 * sin(position.y * 13. - time * 8.)) * .0024 * smoothstep(.85, 1.02, position.y) * (1. - smoothstep(1.3, 1.42, position.y));       // the loose lower half of a shirt stirs in the wind`); }
     let f = s.fragmentShader.replace('#include <lights_fragment_begin>', SUNLIGHT + (model ? `
-      if (isSkin) { float nl = dot(normal, directionalLights[0].direction); reflectedLight.directDiffuse += directionalLights[0].color * inSun * max((nl + .3) / 1.3 * smoothstep(-.3, .1, nl) - max(nl, 0.), 0.) * vec3(.34, .1, .055) * diffuseColor.rgb; }       // light bleeds red through skin at the edge of shade` : '')).replace('#include <lights_fragment_maps>', MIRROR);
+      if (isSkin) { float nl = dot(normal, directionalLights[0].direction); reflectedLight.directDiffuse += directionalLights[0].color * inSun * max((nl + .3) / 1.3 * smoothstep(-.3, .1, nl) - max(nl, 0.), 0.) * vec3(.12, .045, .03) * diffuseColor.rgb; }       // light bleeds red through skin at the edge of shade` : '')).replace('#include <lights_fragment_maps>', MIRROR);
     if (packed) f = f.replace('#include <roughnessmap_fragment>', 'vec3 cut = texture2D(normalMap, vNormalMapUv).rgb; float roughnessFactor = cut.b;').replace('#include <normal_fragment_maps>', BUMP);
     if (model) f = f.replace('#include <color_fragment>', `
       float kind = vGloss * 255.; bool isSkin = kind > .5 && kind < 1.5; vec4 cut = texture2D(relief, vMapUv);
       if (kind > 1.5 && kind < 2.5) { diffuseColor.a = smoothstep(.22, .62, cut.b); if (diffuseColor.a < .3) discard; }
       diffuseColor.rgb *= vColor.rgb * vColor.rgb;       // kit colours are stored the way screens show them
-      if (kind < .5) { float ink = clamp((1. - cut.b) * 2.55, 0., 1.), light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(diffuseColor.rgb, light > .35 ? vec3(.01, .03, .09) : vec3(.8), ink); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .88) + .006; }       // the number
-      diffuseColor.rgb *= 1. + 1.4 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));       // dark cloth is lifted when the sun is low, or navy turns black`)
+      if (kind < .5) { float ink = clamp((1. - cut.b) * 2.55, 0., 1.), light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(diffuseColor.rgb, light > .35 ? vec3(.01, .03, .09) : vec3(.8), ink); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .72) * .93 + .014; }       // the number. Dyed polyester is never as pure as a colour on a screen, nor as black
+      if (isSkin) { float light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .86); }
+      if (kind < .5 || kind > 3.5) {       // worn for an afternoon: uneven cloth, dust from the knees down, scuffs on pads and shoes
+        vec2 on = vec2(vRest.x + vRest.z * .7, vRest.y); float patchy = texture2D(cloud, on * 1.1).r, fine = texture2D(cloud, on.yx * 4.3).r; diffuseColor.rgb *= kind < .5 ? .8 + .26 * patchy + .14 * fine : .97 + .06 * fine;
+        float dust = smoothstep(.62, .08, vRest.y) * smoothstep(.3, .75, patchy * .5 + fine * .5) * .32 + (kind > 15. ? .1 * smoothstep(.5, .85, fine) : 0.); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.3, .25, .18), dust);
+      }
+      diffuseColor.rgb *= 1. + .5 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));       // dark cloth is lifted when the sun is low, or navy turns black`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${ROUGH};`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (kind < .5) material.specularColor *= .3;       // cloth scatters light, it does not mirror it')
       .replace('#include <normal_fragment_maps>', BUMP);
     if (m.isMeshStandardMaterial) f = f.replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${AROUND}`).replace('getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'around( hemisphereLights[ i ], geometryNormal )');
-    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}varying vec3 vSpot; varying float vGloss; uniform vec3 sunColor; uniform float glow; uniform sampler2D relief;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
+    s.fragmentShader = `${soft ? '#define SOFT\n' : ''}${model ? 'varying vec3 vRest; uniform sampler2D cloud;\n' : ''}varying vec3 vSpot; varying float vGloss; uniform vec3 sunColor; uniform float glow; uniform sampler2D relief;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0 && !defined( STANDARD )
       { vec3 v = normalize(vViewPosition), l = directionalLights[0].direction, h = normalize(v + l); float shine = ${model ? `1. - (${ROUGH})` : 'vGloss'}, tight = mix(10., 130., shine), edge = pow(1. - max(dot(normal, v), 0.), 4.); outgoingLight += sunColor * inSun * max(dot(normal, l), 0.) * pow(max(dot(normal, h), 0.), tight) * shine * .8 + reflectedLight.indirectDiffuse * edge * (.35 + shine); }
       #elif defined( STANDARD )
@@ -94,7 +103,9 @@ export function surface(N, height, {bump = 1, repeat = [1, 1], low = .7} = {}) {
 // A grid of points turned into a surface. at(u, v): u goes round, v from one edge to the other. spread(u, v): its place in the picture.
 export function sheet(nu, nv, at, spread = (u, v) => [u, v]) {
   const p = [], q = [], ix = [], W = nu + 1; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { p.push(...at(i / nu, j / nv)); q.push(...spread(i / nu, j / nv)); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * W + i; ix.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q, 2)); g.setIndex(ix); g.computeVertexNormals();
+  const m = g.attributes.normal.array; for (let j = 0; j <= nv; j++) { const a = j * W * 3, b = a + nu * 3; if (Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) < 1e-6) { const s = [0, 1, 2].map(k => m[a + k] + m[b + k]), l = Math.hypot(...s) || 1; for (let k = 0; k < 3; k++) m[a + k] = m[b + k] = s[k] / l; } }       // closed all the way round: no crease where the ends meet
+  return g;
 }
 const wave = v => Math.sin(v * Math.PI * 2);
 export const GRAIN = surface(64, (u, v) => .55 + .25 * wave(5 * u + .12 * wave(v)) + .2 * wave(13 * u + .2 * wave(2 * v)), {bump: .35, repeat: [3, 1], low: .8});       // wood, whose grain runs down the piece
@@ -257,7 +268,7 @@ function heavens(disc) {
       float turn = atan(d.x, -d.z) / 6.2831853, back = .055 + .075 * texture2D(cloud, vec2(turn * 2., .13)).r + .02 * texture2D(cloud, vec2(turn * 9., .4)).r, front = .012 + .06 * texture2D(cloud, vec2(turn * 3., .63)).r + .012 * texture2D(cloud, vec2(turn * 14., .8)).r;
       float crag = texture2D(cloud, vec2(turn * 13., .21)).r, snow = .085 + .085 * texture2D(cloud, vec2(turn * 6., .52)).r + .014 * crag; snow *= smoothstep(.35, .8, -d.z);
       vec3 haze = mix(horizon, zenith, .35), ice = skyColor * 1.05 + sunColor * .28 * clamp(.45 + (texture2D(cloud, vec2(turn * 13. + .012, d.y * 3.)).r - crag) * 4., 0., 1.); c = mix(c, mix(horizon, ice, .25 + .6 * smoothstep(.11, .17, d.y)), smoothstep(.0015, -.0015, d.y - snow));
-      float wood = texture2D(cloud, vec2(turn * 40., d.y * 9.)).r; c = mix(c, haze * mix(vec3(.62, .72, .8), vec3(.7, .78, .8), wood), smoothstep(.002, -.002, d.y - back)); c = mix(c, haze * vec3(.42, .52, .46) * (.75 + .5 * wood), smoothstep(.002, -.002, d.y - front));
+      vec2 slope = vec2(turn * 6.2832, d.y * 1.6); float wood = texture2D(cloud, slope * 9.).r * .3 + texture2D(cloud, slope * 38.).r * .35 + texture2D(cloud, slope * 120.).r * .35, lit = clamp(.5 + (texture2D(cloud, slope * 5. + vec2(.02, .015)).r - texture2D(cloud, slope * 5.).r) * 5., 0., 1.); c = mix(c, haze * mix(vec3(.62, .72, .8), vec3(.7, .78, .8), wood), smoothstep(.002, -.002, d.y - back)); c = mix(c, mix(haze * vec3(.34, .4, .33) * (.3 + 1.1 * wood) * (.75 + .5 * lit), haze, .3 + .35 * smoothstep(.045, 0., d.y)), smoothstep(.0015, -.0015, d.y - front));
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

@@ -8,7 +8,7 @@ How to replace a player or change the campus, and what the files must hold.
 
     python tools/pack_players.py <folder with the GLBs> batter
 
-Run it once for each of `batter`, `bowler` and `umpire`, one at a time, because each needs over a gigabyte of memory. It writes four files to `assets/players`.
+Run it once for each of `batter`, `bowler` and `umpire`, one at a time, because each needs over a gigabyte of memory. Then run `python tools/drape.py` once. It loosens the trousers, hangs the shirt outside them and redraws the folds. It writes four files to `assets/players`.
 
 A GLB from somewhere else works if it has:
 

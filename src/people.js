@@ -32,15 +32,24 @@ export function makeBat({willow, sticker}) {
 // Pads, helmet and gloves, joined onto the body so they cost nothing extra to draw.
 export const GEAR = {pad: 0xe3dfd2, strap: 0x10305c, helmet: 0x10305d, steel: 0xaab0b6, glove: 0xe6e3d9, lining: 0x16181c};
 export function gear(rig) {
-  const parts = [], shine = {[GEAR.pad]: .12, [GEAR.strap]: .1, [GEAR.helmet]: .72, [GEAR.steel]: .7, [GEAR.glove]: .28, [GEAR.lining]: .05}, add = (bone, geometry, color, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => { geometry.scale(...s); geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)); parts.push({bone, geometry, color, gloss: shine[color]}); };
+  const parts = [], shine = {[GEAR.pad]: .12, [GEAR.strap]: .1, [GEAR.helmet]: .5, [GEAR.steel]: .7, [GEAR.glove]: .28, [GEAR.lining]: .05}, add = (bone, geometry, color, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => { geometry.scale(...s); geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)); parts.push({bone, geometry, color, gloss: shine[color]}); };
   for (const [side] of SIDES) {
     const knee = rig.restAt(side + 'Leg'), foot = rig.restAt(side + 'Foot'), roll = Math.atan2(knee[0] - foot[0], knee[1] - foot[1]), up = k => mix(foot, knee, k);
-    for (let i = -3; i <= 3; i++) { const p = up(.52), a = i * .36; add(side + 'Leg', new THREE.CapsuleGeometry(.0165, (knee[1] - foot[1]) * .84, 2, 6), GEAR.pad, p[0] + Math.sin(a) * .078, p[1], p[2] + .012 + Math.cos(a) * .078, .02, 0, -roll); }
-    add(side + 'Leg', new THREE.CapsuleGeometry(.05, .07, 3, 10), GEAR.pad, knee[0], knee[1] + .02, knee[2] + .068, 0, 0, HALF, [1, 1, .62]); add(side + 'Leg', new THREE.CapsuleGeometry(.055, .08, 3, 10), GEAR.pad, knee[0], knee[1] + .115, knee[2] + .058, -.12, 0, HALF, [1, 1, .4]);
-    for (const k of [.25, .55, .85]) { const p = up(k); add(side + 'Leg', new THREE.CylinderGeometry(.064, .064, .024, 12, 1, true), GEAR.strap, p[0], p[1], p[2] - .008); }
+    pad(side, foot, knee, add);
+    for (const k of [.25, .55, .85]) { const p = up(k); add(side + 'Leg', new THREE.CylinderGeometry(.087, .087, .03, 16, 1, true), GEAR.strap, p[0], p[1], p[2] - .004, 0, 0, -roll); }
     glove(rig, side, add);
   }
   helmet(rig, add); return parts;
+}
+// One padded shield wrapped round the shin: canes in upright rolls, three bolsters over the knee, and a flap up the thigh. Its back is the lining.
+function pad(side, foot, knee, add) {
+  const tall = knee[1] - foot[1], swell = v => Math.sqrt(Math.max(0, Math.sin(v * Math.PI)));
+  const at = thick => (u, v) => {
+    const x = (u - .5) * 2, h = v * 1.42, y = foot[1] - .005 + h * tall, k = clamp(h, 0, 1), flap = ease((h - 1.1) / .25), wide = lerp(1.12, 1.32, ease(h * 1.4)) - .25 * flap, a = x * wide, r = lerp(.1, .107, k) + .012 * flap, over = ease((h - .84) / .04) * (1 - ease((h - 1.17) / .03)), rim = Math.min(1, (1 - Math.abs(x)) * 9, v * 22, (1 - v) * 16);
+    const canes = .016 * swell((u * 7) % 1), bolster = .026 * swell(clamp((h - .84) / .34, 0, .999) * 3 % 1), lift = thick ? (lerp(canes * (1 - .35 * flap), bolster, over) + .01) * Math.sqrt(Math.max(0, rim)) : 0, c = lerp(foot[0], knee[0], h), z = lerp(foot[2], knee[2], k) + .008 + .012 * flap;
+    return [c + Math.sin(a) * (r + lift), y - .03 * x * x * flap, z + Math.cos(a) * (r + lift)];
+  };
+  add(side + 'Leg', sheet(42, 34, at(true)), GEAR.pad, 0, 0, 0); add(side + 'Leg', sheet(8, 6, at(false)), GEAR.lining, 0, 0, 0);
 }
 const wire = (points, r, n = 14) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), n, r, 5);
 // Shell cut high over the face and low over ears and neck, a curved peak, dark lining and a steel grille.
