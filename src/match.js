@@ -177,9 +177,11 @@ export class Match {
   }
 
   // ---- What is seen ----
-  // Where a batter is while he runs. Metres along the run become a place beside the pitch.
+  // Where a batter is while he runs. Metres along the run become a place beside the pitch. The rules stop him dead at the crease, his body runs on past it and comes back.
   wander(m, r, x0, watch, now, play) {
-    const z = -1.05 - r.at * 1.012, x = x0 < -1 ? x0 : -.56 - .44 * clamp(r.at / 2, 0, 1), v = m.last === null || !play ? 0 : Math.min(8, Math.abs(z - m.last) / play); m.last = z; m.v = lerpTo(m.v || 0, v, .35); m.x = x; m.z = z;
+    const to = -1.05 - r.at * 1.012, o = m.past ??= {at: 0, v: 0, was: 0, goal: to}, pace = play > 1e-4 ? (to - o.goal) / play : o.was;
+    if (m.last === null || Math.abs(to - o.goal) > 1) { o.at = o.v = o.was = 0; } else if (play > 1e-4) { o.v += o.was - pace; o.v -= (o.at * 16 + o.v * 8) * play; o.at += o.v * play; o.was = pace; } o.goal = to;
+    const z = to + o.at, x = x0 < -1 ? x0 : -.56 - .44 * clamp(r.at / 2, 0, 1), v = m.last === null || !play ? 0 : Math.min(8, Math.abs(z - m.last) / play); m.last = z; m.v = lerpTo(m.v || 0, v, .35); m.x = x; m.z = z;
     m.yaw = r.dir ? turnTo(m.yaw, r.dir > 0 ? Math.PI : 0, 11 * play) : turnTo(m.yaw, Math.atan2(watch[0] - x, watch[2] - z), 7 * play); m.away(now, play, {x, z, yaw: m.yaw, v: m.v, watch});
   }
   leave(m, now, play) { const since = this.now - this.done, v = since > .9 ? 1.25 * clamp((since - .9) * 2, 0, 1) : 0; m.x ??= NEAR[0]; m.z ??= NEAR[1]; if (since > .7) m.yaw = turnTo(m.yaw, -1.9, 3 * play); m.x += Math.sin(m.yaw) * v * play; m.z += Math.cos(m.yaw) * v * play; m.away(now, play, {x: m.x, z: m.z, yaw: m.yaw, v, mood: 'down'}); }

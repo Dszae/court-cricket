@@ -1,7 +1,7 @@
 // The batter, the bowler and the umpire. Poses are solved from where bat, hands and feet must be; running and resting are motion capture.
 import * as THREE from 'three';
 import {lit, surface, sheet, GRAIN} from './scene.js';
-import {Rig, PLAIN, V, clamp, lerp, ease, plus, mix, cross, dot, far, unit, spin, axes, blend, track, mul, about, SIDES} from './rig.js';
+import {Rig, PLAIN, V, clamp, lerp, ease, plus, mix, cross, dot, far, unit, spin, axes, blend, track, mul, about, SIDES, PACE} from './rig.js';
 import {batAt, RELEASE, LIFT} from './physics.js';
 import {SWING} from './config.js';
 
@@ -97,16 +97,15 @@ export function dress(rig, body, kit, skin = 0xffffff) {
 }
 // Between balls a figure jumps to its mark behind a camera cut. During play it flows from one state to the next.
 function enter(who, state, now) { if (who.state !== state) { if (who.state) { who.rig.keep(); who.since = now; } else who.since = -99; who.state = state; } return now - who.since; }
-const WALK = .62;       // seconds of the walking clip per metre
 // Hand to the fingers' roots, for holding things.
 const fist = (r, side) => mix(r.at(side + 'Hand'), r.at(side + 'HandMiddle1'), .85);
 
 export class Batter {
-  constructor(info, buffer, maps, quality) { this.rig = new Rig(info, buffer, maps, {dress: gear, quality}); gloves(this.rig); this.bat = makeBat(maps[2]); this.lift = 0; this.state = null; this.run = 0; this.since = 0; this.hands = [0, 0, 0]; this.q = [0, 0, 0, 1]; this.step = [0, 0, 0]; }
+  constructor(info, buffer, maps, quality) { this.rig = new Rig(info, buffer, maps, {dress: gear, quality}); gloves(this.rig); this.bat = makeBat(maps[2]); this.lift = 0; this.state = null; this.press = 0; this.since = 0; this.hands = [0, 0, 0]; this.q = [0, 0, 0, 1]; this.step = [0, 0, 0]; }
   // Away from the crease, bat in the right hand. mood: 'raise' lifts the bat to the crowd, 'down' drops the head.
   away(now, dt, {x, z, yaw, v = 0, mood = 'run', watch}) {
     const r = this.rig; r.now = now; r.gaze = watch && mood === 'run' ? watch : null; const age = enter(this, mood, now), first = age < .28; if (age < dt * 1.5) { this.from ??= {p: this.bat.position.clone(), q: this.bat.quaternion.clone()}; this.from.p.copy(this.bat.position); this.from.q.copy(this.bat.quaternion); }
-    this.run += v * dt * (v > 2.4 ? STRIDE : WALK); this.lift = 0; r.bent = null; r.reset(); r.clip('idle', now, 1, x, z, yaw); const fast = clamp((v - 1.8) / 1.4, 0, 1); if (v > .05 && fast < 1) r.clip('walk', this.run, clamp(v, 0, 1), x, z, yaw); if (fast) r.clip('run', this.run, fast, x, z, yaw);
+    this.lift = 0; r.bent = null; r.reset(); r.clip('idle', now, 1, x, z, yaw); r.gait(v, x, z, yaw, dt);
     r.lean(v, yaw, dt); r.tread(dt); const fx = Math.sin(yaw), fz = Math.cos(yaw), sx = Math.cos(yaw), sz = -Math.sin(yaw); r.top = about(0, 1, 0, yaw).slice(); let down = unit(V(fx * .55 - sx * .2, -.85, fz * .55 - sz * .2)); const shoulder = r.at('RightArm');
     if (mood === 'raise') { const k = ease(age / .5), wave = Math.sin(now * 2.2) * .06; r.hand('Right', mix(r.at('RightHand'), plus(shoulder, unit(V(-sx * .35 + fx * .25, 1, -sz * .35 + fz * .25)), .5 + wave), k), V(-.7, -.5, -.3), .95); down = unit(mix(down, V(-sx * .12, 1, -sz * .12), k)); }
     else { r.curl('Right', .95); if (mood === 'down') { const i = r.id.Neck; r.put(r.lq, i, mul(r.get(r.lq, i), about(1, 0, 0, .55 * ease(age / .5)))); } }
@@ -119,16 +118,17 @@ export class Batter {
     const r = this.rig; r.now = now; r.gaze = watch; r.settle(); const plan = d?.plan, s = plan ? d.moment() : null, tap = Math.max(0, Math.sin(now * 3.1)) ** 8 * (ready ? 0 : 1); this.lift = clamp(this.lift + (ready ? dt : -dt) / .42, 0, 1);
     const k = ease(this.lift), half = clamp(k * 2, 0, 1), rest = clamp(k * 2 - 1, 0, 1);
     let hands = k < .5 ? mix(STANCE.hands, TURN.hands, half) : mix(TURN.hands, HIGH.hands, rest), q = k < .5 ? blend(STANCE.q, TURN.q, half) : blend(TURN.q, HIGH.q, rest); hands[1] += tap * .035; hands[2] -= out;
-    let open = 0, stride = 0, done = 0, near = 0, style = STYLE.drive, contact = hands;
+    let open = 0, chest = 0, stride = 0, done = 0, near = 0, wound = k, style = STYLE.drive, contact = hands;
     if (s !== null) {
       const L = plan.lead, F = SWING.follow, b = batAt(plan, clamp(s, -L, F)), join = ease((s + L) / .05); done = ease((s - F - .7) / .75);
       style = STYLE[plan.pose]; contact = batAt(plan, 0).hands;
       hands = mix(mix(hands, b.hands, join), V(STANCE.hands[0], STANCE.hands[1], STANCE.hands[2] - out), done); q = blend(blend(q, frame(b.down, b.face), join), STANCE.q, done);
-      stride = ease((s + L) / (L * .92)) * (1 - done); open = ease((s + L) / (L + F * .8)) * (1 - done); near = ease((s - .02) / F) * (1 - done);
+      stride = ease((s + L) / (L * .92)) * (1 - done); open = ease((s + L) / (L + F * .35)) * (1 - done); chest = ease((s + L * .8) / (L * .8 + F * .75)) * (1 - done);       // the hips go first and the chest follows them
+      wound = k * (1 - ease((s + L * .6) / L) * (1 - done)); near = ease((s - .02) / F) * (1 - done);
     }
     this.hands[0] = hands[0]; this.hands[1] = hands[1]; this.hands[2] = hands[2]; this.q[0] = q[0]; this.q[1] = q[1]; this.q[2] = q[2]; this.q[3] = q[3];
     // Body: coil with the backlift, stride to the ball, then unwind.
-    const coil = k * (1 - stride), hipYaw = HALF + .12 + style.hips * open - .05 * coil, yaw = HALF + .24 + style.chest * open - .32 * coil, at = HALF + .24 + style.chest * .45;
+    const coil = k * (1 - stride), hipYaw = HALF + .12 + style.hips * open - .05 * coil, yaw = HALF + .24 + style.chest * chest - .42 * wound, at = HALF + .24 + style.chest * .45;
     const lean = lerp(lerp(.36, .3, k), lerp(style.lean, style.up, near), stride), roll = style.roll * stride * (1 - near * .7), cx = contact[0] - Math.sin(at) * style.gap, cz = contact[2] - Math.cos(at) * style.gap;
     const sway = Math.sin(now * .83 + 1) * .7 + Math.sin(now * 1.37) * .3, calm = (1 - stride) * (1 - k * .5);       // he shifts his weight from foot to foot while he waits
     let hx = lerp(-.56 + sway * .006 * calm, cx, stride), hz = lerp(-1.0 + .05 * coil + sway * .022 * calm - out, cz, stride), hy = r.hip * lerp(lerp(.9, .885, k), style === STYLE.block ? .84 : .87 + .06 * near, stride);
@@ -152,42 +152,52 @@ export class Batter {
       const first = hold(along, s, unit(plus(grip, r.at(side + 'Arm'), -1))); r.hand(side, first[0], elbow, 1, first[1], first[2]);       // once to see where the forearm comes from, then the hand turns part of the way into line with it
       const [at, way, flat] = hold(along, s, unit(plus(r.at(side + 'Hand'), r.at(side + 'ForeArm'), -1))); r.hand(side, at, elbow, 1, way, flat);
     }
+    this.press = clamp(this.press + (d && s === null && !d.result && d.time > .03 ? dt : -dt) / .16, 0, 1); const press = ease(this.press) * (1 - stride) * (1 - ease(out / .2));       // as the ball is let go his front heel comes up, ready to step
     const lift = Math.sin(Math.PI * clamp(stride, 0, 1)) * (s !== null && s < .02 ? .09 : 0), flatOff = style === STYLE.off, leg = style === STYLE.leg, k1 = flatOff ? 0 : stride, k2 = flatOff || leg ? stride : 0;
-    r.foot('Left', lerp(-.57, leg ? cx - .26 : cx - .02, k1), lift * (k1 ? 1 : 0) + tread * (1 - k1), lerp(-1.24 - out, leg ? cz - .2 : cz - .36, k1), HALF + .22 + (leg ? 1.2 : .6) * k1, -.15 * lift * 8);
-    r.foot('Right', lerp(-.57, flatOff ? cx + .04 : cx + .1, k2), (k2 ? lift * .7 : 0) + .05 * near * (leg || flatOff ? 0 : 1) + (.1 - tread) * (1 - k2) * (out > .05 && out < 1.15 ? 1 : 0), lerp(-.76 - out, flatOff ? cz + .24 : cz + .27, k2) - (k2 ? 0 : .06 * near), HALF - .06 + (leg ? .9 : .35) * open, .7 * near * (flatOff ? 0 : leg ? .3 : 1));
+    r.foot('Left', lerp(-.57, leg ? cx - .26 : cx - .02, k1), lift * (k1 ? 1 : 0) + tread * (1 - k1), lerp(-1.24 - out, leg ? cz - .2 : cz - .36, k1), HALF + .22 + (leg ? 1.2 : .6) * k1, .4 * press - lift * 2);
+    r.foot('Right', lerp(-.57, flatOff ? cx + .04 : cx + .1, k2), (k2 ? lift * .7 : 0) + (.1 - tread) * (1 - k2) * (out > .05 && out < 1.15 ? 1 : 0), lerp(-.76 - out, flatOff ? cz + .24 : cz + .27, k2), HALF - .06 + (leg ? .9 : .55) * open, .75 * ease(open * 1.3) * (flatOff ? 0 : leg ? .3 : 1));
     r.finish(); this.bat.position.set(grip[0], grip[1], grip[2]); this.bat.quaternion.set(q[0], q[1], q[2], q[3]);
   }
 }
 
 // Bowler. t is time from the moment the ball leaves his hand.
 export const RUNUP = 1.75;       // short, the court ends just behind him
-const SPEED = 5.6, LANE = RELEASE[0] + .2, C = RELEASE[2], MARK = C - 1.95 - (RUNUP - .42) * SPEED / 2, STRIDE = .235;       // STRIDE: seconds of the running clip per metre, measured from how fast its feet pass under the hips
-const HIPS = [[-.42, [0, 1.06, -1.95]], [-.24, [0, .97, -1.2]], [-.09, [0, .93, -.62]], [0, [-.02, .95, -.3]], [.16, [-.05, .9, .22]], [.4, [-.04, .92, 1.0]], [.75, [0, .95, 1.75]], [1.1, [0, .97, 2.05]]];
-const ARM = [[-.42, -.9], [-.3, -.1], [-.17, 1.05], [-.08, 2.05], [0, 3.22], [.07, 4.35], [.16, 5.5], [.32, 6.1], [.8, 6.25]], SPREAD = [[-.42, .15], [-.1, .16], [0, .02], [.1, -.25], [.25, -.75], [.8, -.1]], REACH = [[-.42, .62], [-.26, .8], [-.14, .985], [.12, .985], [.3, .8], [.8, .72]];
-const CHEST = [[-.42, -.5], [-.24, -1.2], [-.08, -.75], [0, .1], [.14, .85], [.4, .5], [1, 0]], PITCH = [[-.42, .02], [-.24, -.2], [-.08, -.06], [0, .3], [.16, .95], [.4, .6], [.8, .15], [1.1, .05]], ROLL = [[-.42, 0], [-.12, .1], [0, .3], [.2, .1], [.6, 0]], HIPYAW = [[-.42, -.3], [-.2, -.95], [-.05, -.15], [.1, .35], [.5, .1], [1, 0]];
-const FOOTR = [[-.42, [-.1, .3, -2.2]], [-.24, [-.02, .02, -1.42]], [-.22, [-.02, 0, -1.4]], [-.04, [-.02, .02, -1.36]], [.12, [-.08, .38, -.5]], [.32, [-.08, .06, .95]], [.38, [-.08, 0, 1.05]], [.72, [-.1, .0, 1.08]], [.95, [-.12, .05, 1.75]], [1.1, [-.12, 0, 1.95]]], FOOTL = [[-.42, [.08, .12, -1.7]], [-.24, [.1, .5, -.9]], [-.09, [.02, .02, .18]], [-.07, [.02, 0, .2]], [.3, [.02, .02, .22]], [.5, [.1, .22, 1.1]], [.7, [.12, 0, 1.9]], [1.1, [.12, 0, 2.02]]];
-const YAWL = [[-.42, 0], [-.1, -.15], [.5, 0]], TIPL = [[-.42, .3], [-.16, -.35], [-.06, 0], [.28, .1], [.42, .8], [.7, 0]], YAWR = [[-.42, -.2], [-.24, -1.1], [0, -.7], [.3, 0]], TIPR = [[-.42, .5], [-.24, 0], [-.1, .15], [.05, .95], [.3, .1], [.4, 0]], LEFT = [[-.42, [.12, .02, .42]], [-.26, [.06, .5, .28]], [-.1, [.14, .32, .5]], [0, [.18, -.25, .3]], [.14, [.3, -.35, -.25]], [.45, [.22, -.42, .1]], [1, [.12, -.5, .08]]];
+const SPEED = 5.6, LANE = RELEASE[0] + .3, C = RELEASE[2], LEAP = .42, MARK = C - 1.92 - (RUNUP - LEAP) * SPEED / 2;
+// The action, z from the release point. He leaps off the left foot at -.33, the back foot lands at -.25 and the front one at -.08. Then the front knee braces, the hips turn, the chest follows and the arm comes over last.
+const HIPS = [[-.42, [0, 1, -1.92]], [-.33, [0, 1.01, -1.47]], [-.27, [0, 1, -1.18]], [-.17, [0, .93, -.78]], [-.08, [0, .9, -.46]], [0, [-.02, .96, -.2]], [.12, [-.05, .95, .14]], [.28, [-.05, .92, .6]], [.5, [-.03, .93, 1.18]], [.75, [0, .95, 1.72]], [1.1, [0, .97, 2.05]]];
+const ARM = [[-.42, -.9], [-.3, -.1], [-.17, .95], [-.08, 1.85], [0, 3.22], [.07, 4.5], [.16, 5.5], [.32, 6.1], [.8, 6.25]], SPREAD = [[-.42, .15], [-.1, .16], [0, .02], [.1, -.25], [.25, -.75], [.8, -.1]], REACH = [[-.42, .62], [-.26, .8], [-.14, .985], [.12, .985], [.3, .8], [.8, .72]];
+const CHEST = [[-.42, -.2], [-.25, -1.15], [-.1, -1.05], [0, 0], [.13, .85], [.4, .5], [1, 0]], PITCH = [[-.42, .05], [-.25, -.16], [-.08, -.02], [0, .24], [.16, .9], [.4, .6], [.8, .15], [1.1, .05]], ROLL = [[-.42, 0], [-.12, .1], [0, .2], [.2, .1], [.6, 0]], HIPYAW = [[-.42, -.1], [-.25, -.95], [-.17, -.8], [-.07, -.2], [.03, .35], [.5, .1], [1, 0]];
+const FOOTR = [[-.42, [-.1, .42, -2.3]], [-.33, [-.06, .3, -1.5]], [-.25, [-.02, 0, -1.08]], [-.1, [-.02, 0, -1.08]], [.01, [-.03, .03, -.92]], [.12, [-.08, .36, -.35]], [.22, [-.09, .22, .5]], [.29, [-.08, 0, .92]], [.5, [-.08, 0, .95]], [.66, [-.1, .12, 1.4]], [.84, [-.12, 0, 1.97]], [1.1, [-.12, 0, 1.97]]];
+const FOOTL = [[-.42, [.1, 0, -1.7]], [-.34, [.1, 0, -1.7]], [-.2, [.1, .42, -.75]], [-.12, [.06, .2, -.12]], [-.08, [.03, 0, .04]], [.2, [.03, 0, .05]], [.34, [.08, .3, .55]], [.48, [.12, .1, 1.45]], [.56, [.12, 0, 1.6]], [.8, [.12, 0, 1.62]], [.92, [.13, .06, 1.85]], [1.02, [.14, 0, 2.05]]];
+const YAWL = [[-.42, 0], [-.1, -.15], [.5, 0]], TIPL = [[-.42, .1], [-.34, .8], [-.25, .5], [-.12, -.3], [-.05, 0], [.1, 0], [.26, .9], [.4, .2], [.5, -.2], [.58, 0]], YAWR = [[-.42, -.2], [-.25, -1.1], [-.02, -.8], [.28, 0]], TIPR = [[-.42, .5], [-.27, .15], [-.2, 0], [-.12, .25], [0, .95], [.2, .2], [.28, -.15], [.34, 0], [.44, .1], [.56, .8], [.78, -.1], [.88, 0]], LEFT = [[-.42, [.12, .02, .42]], [-.25, [.06, .5, .28]], [-.1, [.14, .32, .5]], [0, [.18, -.25, .3]], [.14, [.3, -.35, -.25]], [.45, [.22, -.42, .1]], [1, [.12, -.5, .08]]];
+// An overarm throw, u seconds from the moment the ball leaves. In his own terms: to his left, up, ahead. He turns side-on, steps at the target, and the hips pull the chest and the chest the arm.
+const THROW = {
+  from: -.34, to: .55, hips: [[-.34, [0, .9, 0]], [-.18, [0, .93, -.08]], [-.07, [0, .9, .12]], [0, [0, .93, .22]], [.2, [0, .9, .32]], [.55, [0, .86, .22]]],
+  low: [[-.34, -.2], [-.2, -1], [-.11, -.8], [-.02, .1], [.1, .4], [.55, .1]], chest: [[-.34, -.25], [-.18, -1.3], [-.08, -1.1], [0, .1], [.12, .75], [.55, .1]], pitch: [[-.34, .4], [-.18, -.1], [-.06, 0], [0, .2], [.15, .7], [.55, .34]], roll: [[-.2, 0], [0, .24], [.2, .1], [.5, 0]],
+  right: [[-.34, [0, -.3, .33]], [-.23, [-.2, -.32, -.26]], [-.13, [-.28, .08, -.36]], [-.05, [-.3, .3, -.16]], [0, [-.1, .44, .26]], [.08, [.16, .02, .46]], [.2, [.4, -.36, .2]], [.55, [.07, -.29, .33]]], left: [[-.34, [0, -.3, .33]], [-.15, [.06, .12, .48]], [0, [.16, -.16, .2]], [.2, [.24, -.32, -.1]], [.55, [-.07, -.29, .33]]],
+  footR: [[-.34, [-.26, 0, -.04]], [-.27, [-.2, .07, -.12]], [-.2, [-.14, 0, -.2]], [.03, [-.14, 0, -.2]], [.16, [-.2, .16, .2]], [.3, [-.24, 0, .42]]], footL: [[-.22, [.24, 0, .04]], [-.15, [.18, .13, .35]], [-.08, [.12, 0, .6]]],
+};
 export class Bowler {
-  constructor(info, buffer, maps, quality, {like, dress: gear_} = {}) { this.rig = new Rig(info, buffer, maps, {quality, like, dress: gear_}); if (gear_) gloves(this.rig); this.state = null; this.run = 0; this.walked = 0; this.calm = 0; this.squat = 0; this.reach = 0; this.since = 0; }
+  constructor(info, buffer, maps, quality, {like, dress: gear_} = {}) { this.rig = new Rig(info, buffer, maps, {quality, like, dress: gear_}); if (gear_) gloves(this.rig); this.state = null; this.feet = {Left: {k: 1}, Right: {k: 1}}; this.standing = false; this.go = 0; this.arm = 0; this.calm = 0; this.squat = 0; this.low = 0; this.reach = 0; this.since = 0; }
   hand() { return mix(this.rig.at('RightHand'), this.rig.at('RightHandMiddle2'), 1.05); }
-  palms() { return this.one ? this.hand() : mix(this.hand(), mix(this.rig.at('LeftHand'), this.rig.at('LeftHandMiddle2'), 1.05), .5 * (1 - ease(this.calm))); }
+  palms() { return this.one ? this.hand() : mix(this.hand(), mix(this.rig.at('LeftHand'), this.rig.at('LeftHandMiddle2'), 1.05), .5 * (1 - ease(Math.max(this.calm, this.arm)))); }
   enter(state, now) { return enter(this, state, now); }
   update(now, dt, t, {watch, field, delivery, glad = 0}) {
     const r = this.rig; r.now = now; r.gaze = watch;
-    if (t < -.42) {
-      const since = Math.max(0, t + RUNUP), pace = since * SPEED / (RUNUP - .42), gone = pace * since / 2, start = ease(pace / 2.2), z = MARK + gone; this.enter(t < -RUNUP ? 'mark' : 'run', now); this.reach = 0; r.reset(); r.clip('idle', now, 1, LANE, z, 0); if (start > 0) r.clip('run', gone * STRIDE, start, LANE, z, 0);
+    this.arm = 0; if (t < -LEAP) {
+      const since = Math.max(0, t + RUNUP), pace = since * SPEED / (RUNUP - LEAP), gone = pace * since / 2, start = ease(pace / 2.2), z = MARK + gone; this.enter(t < -RUNUP ? 'mark' : 'run', now); this.reach = 0; r.reset(); r.clip('idle', now, 1, LANE, z, 0); if (start > 0) r.clip('run', ((gone - (RUNUP - LEAP) * SPEED / 2) / PACE.run + .7) * r.clips.run.length, start, LANE, z, 0);       // timed so that the left foot is down for the leap
       r.lean(pace, 0, dt); r.tread(dt); r.bent = null; r.curl('Right', .55); return r.finish();
     }
-    if (t < 1.1 && !(field && field.mode !== 'watch' && field.v > .15)) { r.settle(); const in_ = this.enter('bowl', now); this.bowl(t, watch); r.from(1 - ease(in_ / .14)); return r.finish(); }
+    if (t < 1.1 && !(field && field.mode !== 'watch' && field.v > .15)) { r.settle(); const in_ = this.enter('bowl', now); this.standing = false; this.bowl(t, watch); r.from(1 - ease(in_ / .12)); return r.finish(); }
     this.field(now, dt, watch, field, delivery, {glad});
   }
+  // Bodies differ in size. How far this one has to shift, spread over the whole action, for his hand to pass through the true release point.
+  stretch() { this.miss = [0, 0, 0]; for (let i = 0; i < 4; i++) { this.bowl(0, null); this.rig.forward(); const h = this.hand(); this.miss = this.miss.map((v, a) => v + RELEASE[a] - h[a]); } return this.miss; }
   bowl(t, watch) {
     const r = this.rig, a = track(ARM, t), spread = track(SPREAD, t), pitch = track(PITCH, t), roll = track(ROLL, t), h = track(HIPS, t), at = V(LANE + h[0], r.hip * h[1], C + h[2]);
-    const swing = unit(V(-Math.sin(spread) * .9, -Math.cos(a), -Math.sin(a))), palm = V(0, Math.sin(a), -Math.cos(a)), shrug = -.32 * Math.max(0, Math.sin(clamp(a - 1.4, 0, Math.PI))), elbow = V(-.4, -.5, -.7), reach = (r.arm[0] + r.arm[1]) * track(REACH, t), near = 1 - ease(Math.abs(t) / .07);
+    const swing = unit(V(-Math.sin(spread) * .9, -Math.cos(a), -Math.sin(a))), palm = V(0, Math.sin(a), -Math.cos(a)), shrug = -.32 * Math.max(0, Math.sin(clamp(a - 1.4, 0, Math.PI))), elbow = V(-.4, -.5, -.7), reach = (r.arm[0] + r.arm[1]) * track(REACH, t), miss = this.miss ??= this.stretch();
     const body = () => { r.torso(at, track(HIPYAW, t), pitch * .35, roll * .4, track(CHEST, t), pitch, roll, watch); r.turn('RightShoulder', mul(r.top, about(0, 0, 1, -shrug))); r.carry(r.id.RightArm); const from = r.at('RightArm'); r.hand('Right', plus(from, swing, reach), elbow, t < 0 ? .6 : .25, swing, palm, shrug); };
-    body();
-    // The arm hangs from the shoulder. At the moment of release the body leans the last bit, so the hand meets the true release point.
-    if (near > 0) { r.forward(r.id.RightHand); const miss = plus(RELEASE, this.hand(), -1); at[0] += miss[0] * near; at[1] += miss[1] * near; at[2] += miss[2] * near; body(); }
+    const near = ease((t + LEAP) / LEAP) * (1 - ease(t)); for (let a = 0; a < 3; a++) at[a] += miss[a] * near; body();
     r.turn('LeftShoulder', r.top); r.carry(r.id.LeftArm); r.hand('Left', plus(r.at('LeftArm'), track(LEFT, t)), V(.5, -.7, -.5), .4);
     const L = track(FOOTL, t), R = track(FOOTR, t); r.foot('Left', LANE + L[0], Math.max(0, L[1]), C + L[2], track(YAWL, t), track(TIPL, t)); r.foot('Right', LANE + R[0], Math.max(0, R[1]), C + R[2], track(YAWR, t), track(TIPR, t));
   }
@@ -196,21 +206,39 @@ export class Bowler {
     const r = this.rig; r.now = now; r.gaze = watch; const age = this.enter('field', now), one = this.one = !!f?.oneHand, x = f ? f.p[0] : .55, z = f ? f.p[1] : -16.4, yaw = f ? f.face : 0, v = f ? f.v : 0, got = f?.mode === 'got', goal = f?.goal;
     const left = f && d && goal && goal.spare > -.5 ? f.due - d.time : 9, want = got ? 1 : f?.mode === 'chase' && (left < .42 || f.gap < 1.5) ? 1 : 0; this.reach += clamp(want - this.reach, -dt / .35, dt / .28); this.calm = clamp(this.calm + (d?.result && !glad && f?.mode !== 'chase' ? dt : -dt * 3) / .7, 0, 1); const calm = ease(this.calm), k = ease(this.reach) * (1 - calm), held = got ? now - (this.caughtAt ??= now) : (this.caughtAt = undefined, 0);
     const ball = got ? V(x + Math.sin(yaw) * .34, lerp(f.low ?? 1, 1.18, ease(held / .5)), z + Math.cos(yaw) * .34) : f && f.gap < 2 ? V(d.ball.p[0], d.ball.p[1], d.ball.p[2]) : goal ? V(goal.p[0], goal.y, goal.p[1]) : V(x, 1, z); if (!got && f) f.low = clamp(ball[1], .08, 2.2);
-    this.squat = clamp(this.squat + (keeper && !(d && (d.live !== null || d.time > .5)) ? dt : -dt) / .4, 0, 1); const low = Math.max(k * clamp(1.05 - ball[1], 0, 1), ease(this.squat) * .82), fx = Math.sin(yaw), fz = Math.cos(yaw), stroll = calm * clamp((2.8 - v) / .8, 0, 1), run = clamp(v / 2.4, 0, 1) * (1 - .75 * low) * (1 - stroll);
-    const plant = (side, s, ahead) => r.foot(side, x + fz * s * .26 + fx * ahead, 0, z - fx * s * .26 + fz * ahead, yaw + s * .38);
+    this.squat = clamp(this.squat + (keeper && !(d && (d.live !== null || d.time > .5)) ? dt : -dt) / .4, 0, 1); const want_ = Math.max(k * clamp(1.05 - ball[1], 0, 1), ease(this.squat) * .82); this.low = clamp(want_, this.low - dt * 4, this.low + dt * 5); const low = this.low, fx = Math.sin(yaw), fz = Math.cos(yaw), stroll = calm * clamp((2.8 - v) / .8, 0, 1), run = clamp(v / 2.4, 0, 1) * (1 - .75 * low) * (1 - stroll) * (keeper && d && d.live === null ? 0 : 1);
+    const u = f?.threw !== undefined && d && d.time - f.threw < THROW.to ? d.time - f.threw : f?.windup ?? -9, throwing = u > THROW.from && !glad; this.arm = throwing ? ease((u - THROW.from) / .1) : 0; if (throwing !== !!this.thrown) { this.thrown = throwing; r.keep(); this.turned = now; }
+    if (throwing) { this.standing = false; this.hurl(u, x, z, yaw, watch); r.from(1 - ease((now - this.turned) / .14)); return r.finish(); }
+    const walks = run > .25 || stroll > .5 && v > .05; this.go = clamp(this.go + (walks ? dt : -dt) / .2, 0, 1); const go = ease(this.go); if (walks) this.standing = false; else this.stance(x, z, yaw, keeper ? 0 : low, dt);
     r.bent = null; r.reset(); r.torso(V(x - fx * .12 * low, r.hip * (.85 - .3 * low), z - fz * .12 * low), yaw, .18 + .4 * low, 0, yaw, .34 + .75 * low - .25 * k * clamp(ball[1] - 1.4, 0, 1), 0, watch);
     for (const [side, s] of SIDES) { r.turn(side + 'Shoulder', r.top); r.carry(r.id[side + 'Arm']); r.hand(side, plus(plus(r.at(side + 'Arm'), V(fx, 0, fz), .33), V(-fz * s * .07, -.29, fx * s * .07)), V(s * .75, -.6, -.3), .3); }
-    plant('Left', 1, .16 * low + .04); plant('Right', -1, -.2 * low - .04);
-    this.run += v * dt * STRIDE; this.walked += v * dt * WALK; if (stroll) { r.clip('idle', now + r.beat, stroll, x, z, yaw); if (v > .05) r.clip('walk', this.walked, stroll * clamp(v, 0, 1), x, z, yaw); }
-    if (run > .5 || stroll > .9) { if (run) r.clip('run', this.run, run, x, z, yaw); r.lean(v, yaw, dt); r.tread(dt); } else { r.settle(); if (run > 0) r.clip('run', this.run, run, x, z, yaw); }
-    const thrown = f?.threw !== undefined && d ? d.time - f.threw : 9;
+    for (const [side] of SIDES) { const o = this.feet[side]; if (walks) r.foot(side, x + (side === 'Left' ? fz : -fz) * .2, 0, z + (side === 'Left' ? -fx : fx) * .2, yaw); else r.foot(side, o.x, Math.sin(Math.PI * o.k) * .07, o.z, o.yaw, o.k < 1 ? .5 * Math.sin(Math.PI * o.k) : .1 + .25 * low * (side === 'Right' ? 1 : 0)); }
+    if (stroll) r.clip('idle', now + r.beat, stroll, x, z, yaw);
+    if (go) { r.gait(v, x, z, yaw, dt, go * (1 - .75 * low)); r.lean(v, yaw, dt, go); r.tread(dt); } else r.settle();
     if (glad > 0) r.clip('cheer', glad, ease(glad / .4), x, z, yaw);
-    else if (thrown < .45) { const a = lerp(-.7, 1.9, ease(thrown / .3)); r.forward(); r.top = about(0, 1, 0, yaw).slice(); r.hand('Right', plus(r.at('RightArm'), unit(V(fx * Math.sin(a) - fz * .2, Math.cos(a), fz * Math.sin(a) + fx * .2)), .52), V(-.7, .1, -.6), .3); }
     else if (k > 0) {       // hands to the ball, palms either side of it
       r.forward(); const top = r.get(r.wq, r.id.Spine2); r.top = top.slice(); const rest = r.get(r.bq, r.id.Spine2), t = spin(top, spin([-rest[0], -rest[1], -rest[2], rest[3]], V(0, 0, 1))); r.top = [0, Math.sin(Math.atan2(t[0], t[2]) / 2), 0, Math.cos(Math.atan2(t[0], t[2]) / 2)];
       for (const [side, s] of SIDES) { if (one && side === 'Left') continue; const wrist = r.at(side + 'Hand'), aim = plus(plus(ball, V(fz * s, 0, -fx * s), .05), unit(plus(ball, r.at(side + 'Arm'), -1)), -.1), way = unit(plus(ball, r.at(side + 'Arm'), -1)); r.hand(side, mix(wrist, aim, k), V(s * .7, -.6, -.2), .45, way, V(-fz * s * .8, ball[1] > 1.3 ? -.1 : .5, fx * s * .8)); }
     }
-    r.from(1 - ease(age / .28)); r.finish();
+    r.from(1 - ease(Math.min(age, now - (this.turned ?? -9)) / .28)); r.finish();
+  }
+  // Standing or shuffling, a foot stays where it is until the body has moved off it, then steps, one at a time.
+  stance(x, z, yaw, low, dt) {
+    const r = this.rig, fx = Math.sin(yaw), fz = Math.cos(yaw), w = this.was ??= {x, z}, k = dt > 1e-4 ? .1 / dt : 0; let gx = (x - w.x) * k, gz = (z - w.z) * k; if (!this.standing || Math.hypot(gx, gz) > .6) gx = gz = 0; w.x = x; w.z = z;
+    for (const [side, s] of SIDES) {
+      const o = this.feet[side], ahead = s * (.18 * low + .04), hx = x + fz * s * .26 + fx * ahead, hz = z - fx * s * .26 + fz * ahead, turn = yaw + s * .38, gap = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+      if (!this.standing) { const p = r.at(side + 'Foot'); o.k = 1; o.x = p[0]; o.z = p[2]; o.yaw = yaw + s * .2; }
+      const off = Math.hypot(hx - o.x, hz - o.z); if (off > .9) { o.k = 1; o.x = hx; o.z = hz; o.yaw = turn; continue; }
+      if (o.k >= 1 && (off > .45 || (off > .1 || Math.abs(gap(turn, o.yaw)) > .45) && this.feet[s > 0 ? 'Right' : 'Left'].k >= 1)) { o.k = 0; o.fx = o.x; o.fz = o.z; o.from = o.yaw; }
+      if (o.k < 1) { o.k = Math.min(1, o.k + dt / .2); const e = ease(o.k); o.x = lerp(o.fx, hx + gx, e); o.z = lerp(o.fz, hz + gz, e); o.yaw = o.from + gap(turn, o.from) * e; }
+    }
+    this.standing = true;
+  }
+  hurl(u, x, z, yaw, watch) {
+    const r = this.rig, fx = Math.sin(yaw), fz = Math.cos(yaw), at = (p, [l, h, a]) => V(p[0] + fz * l + fx * a, p[1] + h, p[2] - fx * l + fz * a), h = track(THROW.hips, u), L = at([x, 0, z], track(THROW.footL, u)), R = at([x, 0, z], track(THROW.footR, u));
+    r.reset(); r.bent = null; r.settle(); r.torso(at([x, 0, z], [h[0], h[1] * r.hip, h[2]]), yaw + track(THROW.low, u), track(THROW.pitch, u) * .35, track(THROW.roll, u) * .3, yaw + track(THROW.chest, u), track(THROW.pitch, u), track(THROW.roll, u), watch);
+    for (const [side, s] of SIDES) { r.turn(side + 'Shoulder', r.top); r.carry(r.id[side + 'Arm']); r.hand(side, at(r.at(side + 'Arm'), track(s > 0 ? THROW.left : THROW.right, u)), s > 0 ? V(.7, -.6, -.3) : V(-.8, -.1, -.5), s > 0 ? .3 : u < 0 ? .55 : .2); }
+    r.foot('Left', L[0], Math.max(0, L[1]), L[2], yaw + .1); r.foot('Right', R[0], Math.max(0, R[1]), R[2], yaw - 1.1 * (1 - ease((u - .03) / .2)), .9 * ease((u + .08) / .12) * (1 - ease((u - .18) / .12)));
   }
 }
 

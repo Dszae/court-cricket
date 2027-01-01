@@ -3,7 +3,7 @@
 import {COURT, PADS, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, STRENGTH, SWING, DELIVERIES, LEVELS} from './config.js';
 
 export const STEP = 1 / 240, FINE = 10;       // the bat moves 6 cm in a step, so near it each step is cut in ten
-export const RELEASE = [.38, 2.12, -(COURT.pitch - COURT.crease - .35)];
+export const RELEASE = [.38, 2.06, -(COURT.pitch - COURT.crease - .35)];
 const area = Math.PI * BALL.radius ** 2;
 
 export const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];

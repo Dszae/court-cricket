@@ -26,9 +26,14 @@ const face = (f, x, z, dt) => { const turn = (Math.atan2(x - f.p[0], z - f.p[1])
 export function walk(f, goal, ball, man, speed, dt) {
   const spot = clear(goal, man), away = ground(f.p, spot), aim = around(f.p, spot, man), leg = ground(f.p, aim), turn = Math.cos(Math.atan2(aim[0] - f.p[0], aim[1] - f.p[1]) - f.face), want = away > .55 ? speed * clamp(.55 + .6 * turn, .35, 1) : Math.max(0, away / .55) * speed * .6, was = f.p; f.v += clamp(want - f.v, -14 * dt, 9 * dt);       // he turns first, then runs flat out
   if (away > .05) { const k = Math.min(1, f.v * dt / (leg || 1)); f.p = clear([clamp(f.p[0] + (aim[0] - f.p[0]) * k, EDGE.x0, EDGE.x1), clamp(f.p[1] + (aim[1] - f.p[1]) * k, EDGE.z0, EDGE.z1)], man); }
-  f.v = Math.min(f.v, ground(f.p, was) / dt + 9 * dt);       // held up by a net, he stops instead of running on the spot
+  const gone = ground(f.p, was); if (gone > 1e-5) f.way = [(f.p[0] - was[0]) / gone, (f.p[1] - was[1]) / gone];
+  f.v = Math.min(f.v, gone / dt + 9 * dt);       // held up by a net, he stops instead of running on the spot
   if (away > .4) face(f, aim[0], aim[1], dt); else face(f, ball[0], ball[1], dt);
   return aim !== spot;       // true while going round the batter
+}
+// With nowhere to go he doesn't stop dead: he runs on the way he was going and brakes.
+export function coast(f, man, dt, brake = 12) {
+  f.v = Math.max(0, f.v - brake * dt); if (f.v && f.way) f.p = clear([clamp(f.p[0] + f.way[0] * f.v * dt, EDGE.x0, EDGE.x1), clamp(f.p[1] + f.way[1] * f.v * dt, EDGE.z0, EDGE.z1)], man);
 }
 // Where the ball will be over the next seconds, if nobody touches it.
 export function foresee(world, d) {
@@ -59,9 +64,9 @@ export function makeFielder(world, skill, random = Math.random) {
   }
   function start(d) { ready = d.time + skill.react; base = d.time; f.luck = random(); rethink(d); }
   function step(d, dt) {
-    if (f.mode === 'got') { if (d.time - f.gotAt > .25) f.v = Math.max(0, f.v - 9 * dt); return; }
+    const [hip] = bodyAt(d.plan, d.moment()), man = [hip[0], hip[2]]; if (f.mode === 'got') return coast(f, man, dt);
     if (f.mode !== 'chase' || !f.goal) return;
-    const to = [d.ball.p[0], d.ball.p[2]], near = ground(f.p, to), [hip] = bodyAt(d.plan, d.moment()), man = [hip[0], hip[2]];
+    const to = [d.ball.p[0], d.ball.p[2]], near = ground(f.p, to);
     // If he was too late, or going round the batter made him so, he goes after the ball itself.
     const goal = d.time > f.due + (f.goal.spare < 0 || f.detour ? 0 : LATE) ? to : f.goal.p;
     if (d.time > ready) f.detour = walk(f, goal, to, man, skill.speed, dt) || f.detour;

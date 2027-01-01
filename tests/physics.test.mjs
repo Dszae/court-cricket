@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, legBefore, size, STEP} from '../src/physics.js';
+import {newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, legBefore, size, RELEASE, STEP} from '../src/physics.js';
 import {Batter, Bowler} from '../src/people.js';
 import {BALL, COURT, DELIVERIES, LEVELS, PADS, SWING} from '../src/config.js';
-import {walk} from '../src/fielder.js';
+import {coast, walk} from '../src/fielder.js';
 import {ball, deg, file as fileAt, json, many, plain, random, real, reseed} from './help.mjs';
 
 test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
@@ -69,6 +69,27 @@ test('the body the ball hits is the body on the screen', () => {
     const d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); d.time = d.ideal.t - SWING.lead; if (shot) { d.swing(shot); d.time = d.swungAt + d.plan.lead; } man.update(1, 0, {ready: true, delivery: d, watch: [0, 1, -5]});
     const body = bodyAt(d.plan, d.moment()); for (const [i, name] of [[0, 'Hips'], [1, 'Neck'], [3, 'LeftLeg'], [5, 'RightLeg']]) { const gap = Math.hypot(...man.rig.at(name).slice(0, 3).map((v, k) => v - body[i][k])); assert.ok(gap < .16, `${JSON.stringify(shot)} ${name} is ${gap.toFixed(2)} m off`); }
   }
+});
+const person = (Kind, name) => { const b = readFileSync(fileAt(`assets/players/${name}.bin`)); return new Kind(json(`assets/players/${name}.json`), b.buffer.slice(b.byteOffset, b.byteOffset + b.length), [null, null, {}]); }, spot = (man, bone) => man.rig.at(bone).slice(0, 3);
+const facing = (man, a, b) => { const p = spot(man, a), q = spot(man, b); return Math.atan2(q[2] - p[2], p[0] - q[0]); };       // which way the line from his left to his right side points
+test('the bowler lands on his back foot, then his front one, and lets go on the ground with his hand at the release point', () => {
+  for (const body of ['bowler']) {       // the only one of the three bodies that bowls
+    const man = person(Bowler, body), dt = 1 / 120, seen = []; for (let i = 0, t = -1.75; t < 1.05; t += dt, i++) { man.update(i * dt, dt, t, {watch: [0, 1, 0]}); seen.push({t, hips: spot(man, 'Hips'), hand: man.hand().slice(0, 3), left: spot(man, 'LeftFoot')[1] - man.rig.ankle, right: spot(man, 'RightFoot')[1] - man.rig.ankle, low: facing(man, 'LeftUpLeg', 'RightUpLeg'), high: facing(man, 'LeftArm', 'RightArm')}); }
+    const at = t => seen.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a), go = at(0); assert.ok(size(go.hand.map((v, i) => v - RELEASE[i])) < .09, `${body}'s hand is ${size(go.hand.map((v, i) => v - RELEASE[i])).toFixed(2)} m off`);
+    assert.ok(at(-.2).right < .05 && at(-.2).left > .2, 'back foot first'); for (const t of [-.06, 0, .08]) assert.ok(at(t).left < .07, `${body}'s front foot is ${at(t).left.toFixed(2)} m up at ${t}`);
+    assert.ok(at(-.06).low - at(-.06).high > .3, 'the hips open before the chest');
+    for (let i = 1; i < seen.length; i++) { const v = Math.hypot(seen[i].hips[0] - seen[i - 1].hips[0], seen[i].hips[2] - seen[i - 1].hips[2]) / dt; if (seen[i].t > -1 && seen[i].t < .3) assert.ok(v > 2 && v < 7, `${body}'s body does ${v.toFixed(1)} m/s at ${seen[i].t.toFixed(2)}`); }
+  }
+});
+test('in a stroke both feet stay on the ground, and the hips turn before the chest', () => {
+  for (const shot of [{loft: false}, {loft: true}, {aim: 1.1}, {aim: -1.1}, {defend: true}]) {
+    const man = person(Batter, 'batter'), d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); man.lift = 1; d.time = d.ideal.t - SWING.lead; d.swing(shot); const turned = s => { d.time = d.swungAt + d.plan.lead + s; man.update(1, 0, {ready: true, delivery: d, watch: [0, 1, -5]}); return [facing(man, 'LeftUpLeg', 'RightUpLeg'), facing(man, 'LeftArm', 'RightArm')]; };
+    for (const s of [0, .1, .2, .3]) { turned(s); for (const side of ['Left', 'Right']) { const up = spot(man, side + 'Foot')[1] - man.rig.ankle; assert.ok(up < .13 && up > -.02, `${JSON.stringify(shot)} ${side} foot is ${up.toFixed(2)} m up at ${s}`); assert.ok(spot(man, side + 'ToeBase')[1] < .1, `${JSON.stringify(shot)} ${side} toes hang at ${s}`); } }
+    if (!shot.aim && !shot.defend) { const [h0, c0] = turned(-.16), [h1, c1] = turned(-.08), [h2, c2] = turned(.34); assert.ok((h1 - h0) / (h2 - h0) > (c1 - c0) / (c2 - c0), 'hips first'); }
+  }
+});
+test('a fielder who stops or picks the ball up keeps his momentum', () => {
+  const f = {p: [0, -10], v: 0, face: 0}; for (let i = 0; i < 240; i++) walk(f, [0, 0], [0, 0], [9, 9], 5, STEP); const v = f.v, was = f.p[1]; coast(f, [9, 9], STEP); assert.ok(f.p[1] - was > v * STEP * .9); for (let i = 0; i < 240; i++) coast(f, [9, 9], STEP); assert.ok(f.v === 0 && f.p[1] - was > .5 && f.p[1] - was < 2);
 });
 test('a running fielder does not skate: a foot that is down stays down', () => {
   const read = f => { const b = readFileSync(fileAt(f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, man = new Bowler(json('assets/players/bowler.json'), read('assets/players/bowler.bin'), [null, null, {}]), dt = 1 / 60, f = {p: [0, -10], v: 5, face: 0, mode: 'watch', gap: 9}; let worst = 0, held = 0, was = null;

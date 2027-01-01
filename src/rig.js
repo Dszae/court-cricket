@@ -41,7 +41,8 @@ export function track(keys, t) {
 }
 
 export const PLAIN = [1700 / 2048, 1790 / 2048];       // the empty spot in every body's picture
-const FPS = 30, X = [1, 0, 0], NX = [-1, 0, 0], DOWN = [0, -1, 0], AHEAD = [0, 0, 1], BEHIND = [0, 0, -1];
+const FPS = 30, X = [1, 0, 0], NX = [-1, 0, 0], DOWN = [0, -1, 0], BALL = .115, HEEL = -.045, AHEAD = [0, 0, 1], BEHIND = [0, 0, -1];
+export const PACE = {walk: 1.72, run: 3.12, lag: .15};       // metres in one cycle of each clip, two steps, and how much later the same foot lands in the running one
 const SIDES = [['Left', 1], ['Right', -1]], FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'], BEND = [1.25, 1.45, .8];
 export class Rig {
   // parts: extra hard pieces such as pads, [{bone, geometry, color}], already placed on the resting body.
@@ -53,8 +54,8 @@ export class Rig {
     this.arm = [far(this.at('LeftArm'), this.at('LeftForeArm')), far(this.at('LeftForeArm'), this.at('LeftHand'))]; this.leg = [far(this.at('LeftUpLeg'), this.at('LeftLeg')), far(this.at('LeftLeg'), this.at('LeftFoot'))];
     this.hip = this.at('Hips')[1]; this.ankle = this.at('LeftFoot')[1];
     this.clips = like ? like.clips : {}; if (!like) for (const c of info.clips) this.clips[c.name] = this.resample(c.tracks, buffer);
-    this.now = 0; this.beat = this.hip * 97 % 6 + (like ? 2 : 0); this.gaze = null; this.treads = {Left: {}, Right: {}};
-    this.old = {q: this.lq.slice(), p: V().slice()};
+    this.now = 0; this.phase = 0; this.last = {at: 0, p: [0, 0, 0], v: [0, 0, 0]}; this.beat = this.hip * 97 % 6 + (like ? 2 : 0); this.gaze = null; this.treads = {Left: {}, Right: {}};
+    this.old = {q: this.lq.slice(), p: [0, 0, 0], v: [0, 0, 0], at: 0};
     this.mesh = like ? this.body(info, like.mesh.geometry, like.material) : this.skin(info, buffer, maps, dress?.(this));
   }
   // Clips at an even rate, so playing one is a lookup.
@@ -116,6 +117,11 @@ export class Rig {
   aim(name, restDir, restPole, dir, pole) { this.turn(name, mul(basis(dir, pole), back(basis(restDir, restPole)))); }
   reset() { this.lq.set(this.rq); this.lp.set(this.rp); }
   hips(at, q) { this.lp[0] = at[0]; this.lp[1] = at[1]; this.lp[2] = at[2]; this.turn('Hips', q); }
+  // Walking and running in step with each other: both clips follow one phase, so a foot that lands in one lands in the other. Call after the idle clip.
+  gait(v, x, z, yaw, dt, k = 1) {
+    const fast = clamp((v - 1.6) / 1.6, 0, 1); this.phase = (this.phase + v * dt / lerp(PACE.walk, PACE.run, fast)) % 1; k *= clamp(v / .9, 0, 1); if (!k) return;
+    if (fast < 1) this.clip('walk', this.phase * this.clips.walk.length, k, x, z, yaw); if (fast) this.clip('run', (this.phase + PACE.lag) * this.clips.run.length, fast < 1 ? fast * k : k, x, z, yaw);
+  }
   // Motion capture, set down at x, z and facing yaw.
   clip(name, time, k, x, z, yaw) {
     const c = this.clips[name], t = (time % c.length + c.length) % c.length / c.length * c.frames, f = Math.floor(t), g = Math.min(f + 1, c.frames), u = t - f, m = c.bones.length, turn = about(0, 1, 0, yaw), size = this.hip / c.tall;       // a clip may come from someone taller
@@ -126,15 +132,15 @@ export class Rig {
     const h = spin(turn, V(lerp(c.hips[f * 3], c.hips[g * 3], u) * size, lerp(c.hips[f * 3 + 1], c.hips[g * 3 + 1], u) * size, lerp(c.hips[f * 3 + 2], c.hips[g * 3 + 2], u) * size)); this.lp[0] = lerp(this.lp[0], h[0] + x, k); this.lp[1] = lerp(this.lp[1], h[1], k); this.lp[2] = lerp(this.lp[2], h[2] + z, k);
   }
   // A runner leans into his start, back as he brakes, and inwards round a bend. The whole body tips from the ground. Call after the clips and before tread.
-  lean(v, yaw, dt) {
+  lean(v, yaw, dt, k0 = 1) {
     const o = this.tipped ??= {v, yaw, ahead: 0, aside: 0}; if (dt > 1e-5) {
       const turn = Math.atan2(Math.sin(yaw - o.yaw), Math.cos(yaw - o.yaw)) / dt, k = 1 - Math.exp(-dt * 7); o.ahead += (clamp((v - o.v) / dt * .02, -.16, .2) * Math.min(1, v) - o.ahead) * k; o.aside += (clamp(-turn * v * .012, -.16, .16) - o.aside) * k; o.v = v; o.yaw = yaw;
     }
-    if (Math.abs(o.ahead) + Math.abs(o.aside) < .003) return; const fx = Math.sin(yaw), fz = Math.cos(yaw), i = this.id.Hips, h = this.lp[1]; this.put(this.lq, i, mul(mul(about(fz, 0, -fx, o.ahead), about(fx, 0, fz, o.aside)), this.get(this.lq, i))); this.lp[0] += (fx * o.ahead - fz * o.aside) * h; this.lp[2] += (fz * o.ahead + fx * o.aside) * h;
+    const ahead = o.ahead * k0, aside = o.aside * k0; if (Math.abs(ahead) + Math.abs(aside) < .003) return; const fx = Math.sin(yaw), fz = Math.cos(yaw), i = this.id.Hips, h = this.lp[1]; this.put(this.lq, i, mul(mul(about(fz, 0, -fx, ahead), about(fx, 0, fz, aside)), this.get(this.lq, i))); this.lp[0] += (fx * ahead - fz * aside) * h; this.lp[2] += (fz * ahead + fx * aside) * h;
   }
-  // Remember this pose, and later flow out of it.
-  keep() { this.old.q.set(this.lq); this.old.p[0] = this.lp[0]; this.old.p[1] = this.lp[1]; this.old.p[2] = this.lp[2]; }
-  from(k) { if (k <= 0) return; for (let i = 0; i < this.n; i++) this.put(this.lq, i, blend(this.get(this.lq, i), this.get(this.old.q, i), k)); for (let a = 0; a < 3; a++) this.lp[a] = lerp(this.lp[a], this.old.p[a], k); }
+  // Remember this pose, and later flow out of it. A body in motion carries on for a moment.
+  keep() { this.old.q.set(this.lq); for (let a = 0; a < 3; a++) this.old.v[a] = this.last.v[a]; this.old.at = this.last.at; this.old.p[0] = this.lp[0]; this.old.p[1] = this.lp[1]; this.old.p[2] = this.lp[2]; }
+  from(k) { if (k <= 0) return; for (let i = 0; i < this.n; i++) this.put(this.lq, i, blend(this.get(this.lq, i), this.get(this.old.q, i), k)); const on = .25 * (1 - Math.exp((this.old.at - this.now) / .25)); for (let a = 0; a < 3; a++) this.lp[a] = lerp(this.lp[a], this.old.p[a] + this.old.v[a] * on, k); }
   // Two-bone reach. pole: the way the elbow or knee points.
   limb(size, upper, lower, end, target, pole, restPole) {
     const [thigh, shin] = (this.lies ??= {})[upper] ??= [unit(plus(this.restAt(lower), this.restAt(upper), -1)), unit(plus(this.restAt(end), this.restAt(lower), -1))].map(v => v.slice());       // how the two bones really lie at rest: the legs stand a little apart
@@ -158,9 +164,16 @@ export class Rig {
     if (fingers) this.aim(side + 'Hand', out, DOWN, fingers, palm); else { const i = this.id[side + 'Hand']; this.put(this.lq, i, this.get(this.rq, i)); this.world(i, mul(this.get(this.wq, this.parent[i]), this.get(this.rq, i))); }
     this.curl(side, curl);
   }
+  // x, z: where the ankle is over a flat foot. pitch lifts the heel over the ball of the foot, or below 0 the toes over the heel.
+  // A foot on the ground stays on it: if the leg is too short the heel comes up first, then the toe drags.
   foot(side, x, y, z, yaw, pitch = 0) {
-    this.limb(this.leg, side + 'UpLeg', side + 'Leg', side + 'Foot', V(x, y + this.ankle, z), V(Math.sin(yaw), 0, Math.cos(yaw)), AHEAD); this.turn(side + 'Foot', euler(yaw, pitch));
-    const i = this.id[side + 'ToeBase']; this.put(this.lq, i, this.get(this.rq, i));
+    this.carry(this.id[side + 'UpLeg']); const hip = this.at(side + 'UpLeg'), most = (this.leg[0] + this.leg[1]) * .992, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const place = a => { const b = a > 0 ? BALL : HEEL, c = Math.cos(a), s = Math.sin(a), go = b - b * c + this.ankle * s; return V(x + fx * go, y + this.ankle * c + b * s, z + fz * go); };
+    let at = place(pitch); if (y < .03 && far(at, hip) > most) {
+      let low = Math.max(0, pitch), high = Math.max(low, 1.05); for (let i = 0; i < 6; i++) { const mid = (low + high) / 2; if (far(place(mid), hip) > most) low = mid; else high = mid; } pitch = high; at = place(pitch);
+      const dx = at[0] - hip[0], dz = at[2] - hip[2], flat = Math.hypot(dx, dz), room = Math.sqrt(Math.max(0, most * most - (at[1] - hip[1]) ** 2)); if (flat > room) { at[0] = hip[0] + dx * room / flat; at[2] = hip[2] + dz * room / flat; }
+    }
+    this.limb(this.leg, side + 'UpLeg', side + 'Leg', side + 'Foot', at, V(fx, 0, fz), AHEAD); this.turn(side + 'Foot', euler(yaw, pitch)); this.turn(side + 'ToeBase', euler(yaw, pitch > 0 && y < .03 ? pitch * .35 : pitch));
   }
   curl(side, k) {
     const s = side === 'Left' ? -1 : 1, bend = (name, x, y, z, a) => { const i = this.id[name], p = this.get(this.bq, this.parent[i]); this.put(this.lq, i, mul(mul(back(p), about(x, y, z, a)), this.get(this.bq, i))); };
@@ -191,6 +204,7 @@ export class Rig {
   }
   // Hands the finished pose to the graphics chip.
   finish() {
+    const l = this.last, dt = this.now - l.at; if (dt > 1e-4) { let fast = 0; for (let a = 0; a < 3; a++) { l.v[a] = a === 1 ? 0 : (this.lp[a] - l.p[a]) / dt; fast = Math.max(fast, Math.abs(l.v[a])); l.p[a] = this.lp[a]; } if (fast > 9 || dt > .2) l.v[0] = l.v[2] = 0; l.at = this.now; }       // a jump to a new mark is no speed
     this.forward(); if (this.gaze) this.eyes(); const {out, wq, wp, bq, bp} = this;
     for (let i = 0, o = 0; i < this.n; i++, o += 16) {
       const a = i * 4, b = i * 3, x1 = -bq[a], y1 = -bq[a + 1], z1 = -bq[a + 2], w1 = bq[a + 3], x0 = wq[a], y0 = wq[a + 1], z0 = wq[a + 2], w0 = wq[a + 3];

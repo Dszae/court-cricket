@@ -2,7 +2,7 @@
 // Runs are what the batters complete, throws fly like any other ball, and a run out needs the stumps broken with nobody home.
 import {AIR, BALL, BETWEEN as B, COURT, ONE_HAND, RUN, STUMPS} from './config.js';
 import {bodyAt, clamp} from './physics.js';
-import {EDGE, LATE, foresee, ground, intercept, reachAt, sureness, walk} from './fielder.js';
+import {EDGE, LATE, coast, foresee, ground, intercept, reachAt, sureness, walk} from './fielder.js';
 
 export const RUNWAY = COURT.pitch - 2 * COURT.crease;       // from crease to crease
 const WAIT = 11, ENDS = {near: [0, .8], far: [0, -COURT.pitch - .8]}, STUMP = {near: 0, far: -COURT.pitch};
@@ -63,7 +63,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   function hurl(m, end, d) {
     const aim = [(random() - .5) * .1, .42, STUMP[end]], from = [m.p[0] + Math.sin(m.face) * .3, 1.75, m.p[1] + Math.cos(m.face) * .3], flat = Math.hypot(aim[0] - from[0], aim[2] - from[2]), speed = RUN.throwing * (.75 + skill.hands * .25), time = flat / speed, off = (random() + random() - 1) * .075 * (1.35 - skill.hands), a = Math.atan2(aim[0] - from[0], aim[2] - from[2]) + off;
     d.ball.p = from; d.ball.v = [Math.sin(a) * speed, (aim[1] - from[1]) / time + AIR.gravity * time / 2 + (random() - .5) * .8, Math.cos(a) * speed]; d.ball.spin = [0, 0, 0]; d.ball.rolling = false; d.ball.bounces = 1; d.ball.swing = 0;
-    d.held = false; d.thrownIn = true; t.holder = null; t.thrower = m; m.mode = 'cover'; m.ready = d.time + .9; m.threw = d.time; awaiting = d.time + time + .4; const r = t[end] === m || !t[end] ? men.filter(q => q !== m).reduce((a_, b) => ground(b.p, ENDS[end]) < ground(a_.p, ENDS[end]) ? b : a_) : t[end]; t[end] = r; r.mode = 'chase'; r.goal = {p: ENDS[end], y: .8, t: time, spare: 1, speed}; r.due = d.time + time; r.ready = Math.min(r.ready, d.time); r.luck = random();
+    d.held = false; d.thrownIn = true; t.holder = null; t.thrower = m; m.mode = 'cover'; m.ready = d.time + .9; m.threw = d.time; m.windup = undefined; awaiting = d.time + time + .4; const r = t[end] === m || !t[end] ? men.filter(q => q !== m).reduce((a_, b) => ground(b.p, ENDS[end]) < ground(a_.p, ENDS[end]) ? b : a_) : t[end]; t[end] = r; r.mode = 'chase'; r.goal = {p: ENDS[end], y: .8, t: time, spare: 1, speed}; r.due = d.time + time; r.ready = Math.min(r.ready, d.time); r.luck = random();
   }
   function step(d, dt, events = []) {
     run(d, dt); const ball = d.ball.p, spot = [ball[0], ball[2]], [hip] = bodyAt(d.plan, d.moment()), man = t.running || t.ran || d.live === null ? [9, 9] : [hip[0], hip[2]];
@@ -72,13 +72,14 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
     }
     if (d.result && d.result.kind !== 'out') {       // the ball is dead: the nearest man fetches it, the rest stroll back to their places
       t.over ??= d.time; const inside = ball[0] > EDGE.x0 - .6 && ball[0] < EDGE.x1 + .6 && ball[2] > EDGE.z0 - .6, keen = !d.held && inside ? men.reduce((a, b) => ground(b.p, spot) < ground(a.p, spot) ? b : a) : null;
-      for (const m of men) { m.gap = ground(m.p, spot); if (m === keen) { walk(m, spot, spot, man, 3.6, dt); if (m.gap < .8 && ball[1] < 1.3) take(m, d, events); } else if (d.time - t.over > .5) { m.mode = 'rest'; walk(m, m.home, [0, -9], man, 1.4, dt); } else m.v = Math.max(0, m.v - 9 * dt); }
+      for (const m of men) { m.gap = ground(m.p, spot); if (m === keen) { walk(m, spot, spot, man, 3.6, dt); if (m.gap < .8 && ball[1] < 1.3) take(m, d, events); } else if (d.time - t.over > .5) { m.mode = 'rest'; walk(m, m.home, [0, -9], man, 1.4, dt); } else coast(m, man, dt); }
       return;
     }
     for (const m of men) {
-      m.gap = ground(m.p, spot); if (m === t.holder) { if (d.time - m.gotAt > .2) m.v = Math.max(0, m.v - 12 * dt); if (d.time - m.gotAt > .15 && t.running && !d.caught) { const to = ENDS[worst(d)]; m.face += clamp((Math.atan2(to[0] - m.p[0], to[1] - m.p[1]) - m.face + 9.4248) % 6.2832 - 3.1416, -9 * dt, 9 * dt); } continue; }
-      if (d.time < m.ready || d.result?.kind === 'out') { m.v = Math.max(0, m.v - 9 * dt); continue; }
+      m.gap = ground(m.p, spot); if (m === t.holder) { coast(m, man, dt); if (d.time - m.gotAt > .15 && t.running && !d.caught) { const to = ENDS[worst(d)]; m.face += clamp((Math.atan2(to[0] - m.p[0], to[1] - m.p[1]) - m.face + 9.4248) % 6.2832 - 3.1416, -9 * dt, 9 * dt); } continue; }
+      if (d.time < m.ready || d.result?.kind === 'out') { coast(m, man, dt); continue; }
       if (m === t.chaser) m.detour = walk(m, d.time > m.due + (m.goal.spare < 0 || m.detour ? 0 : LATE) ? spot : m.goal.p, spot, man, skill.speed, dt) || m.detour;
+      else if (!t.chaser && m !== t.near && m !== t.far) coast(m, man, dt);
       else { const post = m === t.near ? ENDS.near : m === t.far ? ENDS.far : t.chaser?.goal ? [m.p[0] + (t.chaser.goal.p[0] - m.p[0]) * .35, m.p[1] + (t.chaser.goal.p[1] - m.p[1]) * .35] : m.p; walk(m, post, spot, man, skill.speed * (m === t.near || m === t.far ? 1 : .55), dt); }
     }
     if (d.result) return;
@@ -98,10 +99,11 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
   const worst = d => { const gap = end => { const dir = striker.dir || 1, r = (end === 'far') === dir > 0 ? striker : other; return left(r, end === 'far' ? 1 : -1) - ground((t.holder || t.chaser).p, ENDS[end]) / RUN.throwing; }; return gap('near') > gap('far') ? 'near' : 'far'; };
   // What to do with the ball in hand: break the stumps, run it in, or throw.
   function hold(d, events) {
-    const m = t.holder, age = d.time - m.gotAt; if (d.caught || t.out) return;
+    const m = t.holder, age = d.time - m.gotAt; m.windup = undefined; if (d.caught || t.out) return;
     if (d.from === 'bye' && m === keeper && !t.running && !t.ran && d.charge && near(m.p, ENDS.near) && age > .12 + (1 - skill.hands) * .5) { if (d.out() > .55 && !t.tried) { events.push({kind: 'stumps', end: 'near', x: .1}); t.out = {how: 'stumped', who: 'striker', end: 'near', by: m.name}; } t.tried = true; return; }
     if (!t.running) return; const end = worst(d);
     if (near(m.p, ENDS[end])) { if (age > B.stump && !t.smashed) { t.smashed = d.time; smash(end, d, events); } return; }
+    m.windup = age - pickup();       // below 0: the seconds until he lets go, for his arm and feet
     if (age > pickup() && !t.smashed) { events.push({kind: 'throw', at: [m.p[0], 1.7, m.p[1]]}); hurl(m, end, d); }
   }
   function judge(d) {
