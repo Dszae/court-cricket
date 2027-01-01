@@ -20,7 +20,7 @@ export class Director {
     else if (m.phase === 'aim') { eye = V(0, 6.8, -14.6); look = V(0, 0, -4.4); fov = tall ? 50 : 40; }
     else if (near) { const s = m.star.at(), a = s.face + .35 + (m.now - m.done) * .12, far = tall ? 3 : 2.6; eye = V(clamp(s.x + Math.sin(a) * far, -7.6, 7.4), 1.62, s.z + Math.cos(a) * far); look = V(s.x, tall ? 1.25 : 1.4, s.z); fov = (tall ? 52 : 36) - Math.min(4, (since - m.star.after) * 2); this.focus = 1; }
     else if (scene === 'wicket') { eye = V(.95, .62, 1.75 - since * .12); look = V(-.05, .62, -1.2); fov = tall ? 62 : 44; this.focus = .6; }
-    else if (scene === 'rope') { const s = this.side; eye = V(s + (s > 0 ? -1.7 : 1.7), .75, -23.9); look = V(lerp(ball[0], s, .5), .75, Math.max(-19, ball[2] + 3)); fov = tall ? 64 : 50; }
+    else if (scene === 'rope') { const s = this.side; eye = V(s + (s > 0 ? -2.1 : 2.1), 1.75, -26.4); look = V(lerp(ball[0], s, .3), clamp(ball[1] * .7, .25, 3), Math.max(-24.6, ball[2])); fov = tall ? 64 : 52; }
     else if (scene === 'six') { eye = V(2.3, 1.1, 1.4); look = V(ball[0] * .9, clamp(ball[1], 1.4, 12), Math.min(ball[2], -9)); fov = (tall ? 52 : 40) - Math.min(9, since * 7); }
     else if (m.phase === 'replay') {
       const p = d.ball.p, s = d.plan ? d.moment() : 0, away = ease((s - .12) / .5);

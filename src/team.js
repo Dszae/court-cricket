@@ -13,7 +13,7 @@ export const FIELDS = {
 // names: the bowler, the keeper, then the others. auto: the batters judge their own runs. margin: seconds in hand they want.
 export function makeTeam(world, {skill, random = Math.random, setting = 'balanced', names = [], auto = true, margin = B.margin, rules = {}}) {
   const at = {bowler: [.55, -16.4], keeper: [.35, 1.9], ...FIELDS[setting].spots};
-  const men = Object.entries(at).map(([role, p], i) => ({role, name: names[i] || role, p: [...p], v: 0, face: Math.atan2(-p[0], -1.4 - p[1]), mode: 'watch', goal: null, gap: 9, ready: 0, luck: 1, low: 1}));
+  const men = Object.entries(at).map(([role, p], i) => ({role, name: names[i] || role, p: [...p], home: [...p], v: 0, face: Math.atan2(-p[0], -1.4 - p[1]), mode: 'watch', goal: null, gap: 9, ready: 0, luck: 1, low: 1}));
   const t = {team: true, men, ran: 0, holder: null, out: null, running: false, back: false, asked: null, runners: [{at: 0, v: 0, dir: 0}, {at: RUNWAY, v: 0, dir: 0}], start, rethink, step, judge, call, luck: .5}, [bowler, keeper] = men, [striker, other] = t.runners;
   let base = 0, rested = 0, awaiting = Infinity, was = null, dropped = false;
   const near = (a, b) => ground(a, b) < 1.7, pickup = () => B.pickup * (1.35 - skill.hands * .5);
@@ -69,6 +69,11 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
     run(d, dt); const ball = d.ball.p, spot = [ball[0], ball[2]], [hip] = bodyAt(d.plan, d.moment()), man = t.running || t.ran || d.live === null ? [9, 9] : [hip[0], hip[2]];
     if (d.live === null) {       // the keeper lines up with the ball
       const v = d.ball.v, reach = v[2] > 1 ? clamp(ball[0] + v[0] * (1.9 - ball[2]) / v[2], -1.3, 1.5) : keeper.p[0], gap = d.time > .25 ? reach - keeper.p[0] : 0; keeper.v = Math.min(2.6, Math.abs(gap) * 6); keeper.p[0] += clamp(gap, -keeper.v * dt, keeper.v * dt); was = [...ball]; return;
+    }
+    if (d.result && d.result.kind !== 'out') {       // the ball is dead: the nearest man fetches it, the rest stroll back to their places
+      t.over ??= d.time; const inside = ball[0] > EDGE.x0 - .6 && ball[0] < EDGE.x1 + .6 && ball[2] > EDGE.z0 - .6, keen = !d.held && inside ? men.reduce((a, b) => ground(b.p, spot) < ground(a.p, spot) ? b : a) : null;
+      for (const m of men) { m.gap = ground(m.p, spot); if (m === keen) { walk(m, spot, spot, man, 3.6, dt); if (m.gap < .8 && ball[1] < 1.3) take(m, d, events); } else if (d.time - t.over > .5) { m.mode = 'rest'; walk(m, m.home, [0, -9], man, 1.4, dt); } else m.v = Math.max(0, m.v - 9 * dt); }
+      return;
     }
     for (const m of men) {
       m.gap = ground(m.p, spot); if (m === t.holder) { if (d.time - m.gotAt > .2) m.v = Math.max(0, m.v - 12 * dt); if (d.time - m.gotAt > .15 && t.running && !d.caught) { const to = ENDS[worst(d)]; m.face += clamp((Math.atan2(to[0] - m.p[0], to[1] - m.p[1]) - m.face + 9.4248) % 6.2832 - 3.1416, -9 * dt, 9 * dt); } continue; }

@@ -2,7 +2,7 @@
 // The sun is added here. The campus's own shadow picture is drawn again only when the sun has moved; the sun light's shadow map
 // covers just the court and follows the players, the bat and the ball. The live sky is baked into an environment map for reflections.
 import * as THREE from 'three';
-import {BALL, COURT, STUMPS} from './config.js';
+import {BALL, COURT, PADS, STUMPS} from './config.js';
 import {lightAt} from './light.js';
 
 export const live = o => { o.traverse(m => { m.castShadow = m.receiveShadow = true; }); return o; };       // what moves
@@ -266,7 +266,10 @@ export class Court {
       const p = [], u = [], ix = []; for (const {a, b: c} of info.nets) { if (a[1] > .9 !== behind) continue; const l = Math.hypot(c[0] - a[0], c[1] - a[1]), n = p.length / 3; p.push(a[0], .3, a[1], c[0], .3, c[1], a[0], 4.2, a[1], c[0], 4.2, c[1]); u.push(0, 0, l * 5, 0, 0, 19, l * 5, 19); ix.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); }
       const n = new THREE.BufferGeometry(); n.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); n.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); n.setIndex(ix); const m = new THREE.MeshBasicMaterial({map: wire, transparent: true, depthWrite: false, side: THREE.DoubleSide}); this.tinted.push(m); scene.add(still(new THREE.Mesh(n, m))); if (behind) this.back.push(m);
     }
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, 2 * COURT.side, 8), lit(new THREE.MeshLambertMaterial({color: '#fffdf4'}))); rope.rotation.z = Math.PI / 2; rope.position.set(0, .06, -COURT.front); scene.add(still(rope));
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, 2 * COURT.rope, 8), lit(new THREE.MeshLambertMaterial({color: '#fffdf4'}))); rope.rotation.z = Math.PI / 2; rope.position.set(0, .06, -COURT.front); scene.add(still(rope));
+    // Foam wedges behind the rope, in the campus's white and green. Red ones close the corners.
+    const wedge = new THREE.ExtrudeGeometry(new THREE.Shape([[0, 0], [.34, 0], [.19, PADS.high], [.13, PADS.high]].map(p => new THREE.Vector2(...p))), {depth: 1, bevelEnabled: false}).rotateY(Math.PI / 2), spots = []; for (const [x0, x1, red] of [[-COURT.net, -COURT.rope, true], [-COURT.rope, PADS.gate[0]], [PADS.gate[1], COURT.rope], [COURT.rope, COURT.net, true]]) { const n = Math.round(x1 - x0), w = (x1 - x0) / n; for (let i = 0; i < n; i++) spots.push([x0 + i * w, w - .03, red ? '#a3362b' : i % 2 ? '#1d7446' : '#f4f1e6']); }
+    const foam = new THREE.InstancedMesh(wedge, lit(new THREE.MeshLambertMaterial()), spots.length), m4 = new THREE.Matrix4(); for (const [i, [x, w, c]] of spots.entries()) { foam.setMatrixAt(i, m4.makeScale(w, 1, 1).setPosition(x, 0, -PADS.z)); foam.setColorAt(i, new THREE.Color(c)); } foam.frustumCulled = false; scene.add(live(still(foam)));
     const sun = this.sun = new THREE.DirectionalLight(); sun.castShadow = true; sun.shadow.mapSize.setScalar(quality.shade); sun.shadow.normalBias = .02; sun.shadow.bias = -.0006; sun.shadow.camera.up.set(0, 0, -1); sun.target.position.set((this.near[0] + this.near[1]) / 2, 0, (this.near[2] + this.near[3]) / 2);
     this.open = new THREE.HemisphereLight(); scene.add(sun, sun.target, this.open); this.at(15);
   }

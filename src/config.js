@@ -1,5 +1,6 @@
 // Every number that shapes how the game feels, in metres, seconds and kilograms.
-export const COURT = {pitch: 20.12, crease: 1.22, front: 22.56, side: 6.4};       // front and side are the court's painted lines
+export const COURT = {pitch: 20.12, crease: 1.22, front: 22.56, side: 6.4, rope: 6.7, net: 8.8};       // front and side are the court's painted lines, rope is how far the scoring line goes to each side, net is where the side nets stand
+export const PADS = {z: 22.64, high: .24, gate: [.05, 1.15]};       // foam along the front, white and green where it scores and red in the corners, where it doesn't. The gap lets the bowler run in
 export const BLOCKS = [{name: 'the Library', x: [-20.1, -14.5], z: [-20, 3]}, {name: 'H Block', x: [13.6, 26.1], z: [-18.3, -3.1]}];       // a hit over either roof is out
 export const BALL = {mass: .16, radius: .036, drag: .42};
 export const STUMPS = {height: .711, half: .114};

@@ -11,7 +11,7 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - A match is saved after every ball and carried on from the menu. The solo modes aren't.
 - Balance (1 January 2027): `STRENGTH` in `src/config.js` decides how far a mistimed loft carries. Two computer sides make about 7, 8.5 and 11 an over, and chase targets follow that. Measured with simulated timing errors, not yet with people playing.
 - Bowling by the player: pick the bowler, the ball, the spot and the field, then time the release.
-- Graphics: live sun with shadows, five times of day or a day that moves on, gliding from one hour to the next, clouds, wind in the leaves and shirts, scanned walls and floor, sky light baked into a picture, four quality levels. The houses outside the campus wall are made up.
+- Graphics: live sun with shadows, five times of day or a day that moves on, gliding from one hour to the next, clouds, wind in the leaves and shirts, scanned walls and floor, sky light baked into a picture, four quality levels. The houses outside the campus wall are made up, and so is the five-storey building in front. The side net on the Library side isn't on the real court either.
 - Players: leg and arm reach that lands where it's aimed, walking, running, throwing, celebrating, kits and skin tones.
 - Cameras of their own for sixes, fours and wickets, three replay angles, exact replays, close-ups, scorecards, commentary, records and 16 achievements.
 

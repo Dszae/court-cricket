@@ -125,6 +125,13 @@ export class Rig {
     }
     const h = spin(turn, V(lerp(c.hips[f * 3], c.hips[g * 3], u) * size, lerp(c.hips[f * 3 + 1], c.hips[g * 3 + 1], u) * size, lerp(c.hips[f * 3 + 2], c.hips[g * 3 + 2], u) * size)); this.lp[0] = lerp(this.lp[0], h[0] + x, k); this.lp[1] = lerp(this.lp[1], h[1], k); this.lp[2] = lerp(this.lp[2], h[2] + z, k);
   }
+  // A runner leans into his start, back as he brakes, and inwards round a bend. The whole body tips from the ground. Call after the clips and before tread.
+  lean(v, yaw, dt) {
+    const o = this.tipped ??= {v, yaw, ahead: 0, aside: 0}; if (dt > 1e-5) {
+      const turn = Math.atan2(Math.sin(yaw - o.yaw), Math.cos(yaw - o.yaw)) / dt, k = 1 - Math.exp(-dt * 7); o.ahead += (clamp((v - o.v) / dt * .02, -.16, .2) * Math.min(1, v) - o.ahead) * k; o.aside += (clamp(-turn * v * .012, -.16, .16) - o.aside) * k; o.v = v; o.yaw = yaw;
+    }
+    if (Math.abs(o.ahead) + Math.abs(o.aside) < .003) return; const fx = Math.sin(yaw), fz = Math.cos(yaw), i = this.id.Hips, h = this.lp[1]; this.put(this.lq, i, mul(mul(about(fz, 0, -fx, o.ahead), about(fx, 0, fz, o.aside)), this.get(this.lq, i))); this.lp[0] += (fx * o.ahead - fz * o.aside) * h; this.lp[2] += (fz * o.ahead + fx * o.aside) * h;
+  }
   // Remember this pose, and later flow out of it.
   keep() { this.old.q.set(this.lq); this.old.p[0] = this.lp[0]; this.old.p[1] = this.lp[1]; this.old.p[2] = this.lp[2]; }
   from(k) { if (k <= 0) return; for (let i = 0; i < this.n; i++) this.put(this.lq, i, blend(this.get(this.lq, i), this.get(this.old.q, i), k)); for (let a = 0; a < 3; a++) this.lp[a] = lerp(this.lp[a], this.old.p[a], k); }
@@ -176,7 +183,7 @@ export class Rig {
       if (Math.abs(s.dx) + Math.abs(s.dz) + lift > .002) this.shift(side, s.dx, lift, s.dz);
     }
   }
-  settle() { for (const s of Object.values(this.treads)) { s.on = false; s.dx = s.dz = 0; } }
+  settle() { this.tipped = undefined; for (const s of Object.values(this.treads)) { s.on = false; s.dx = s.dz = 0; } }
   // Both eyes turn to what he watches, as far as eyes can.
   eyes() {
     const h = this.id.Head, rest = this.get(this.bq, h), turned = mul(this.get(this.wq, h), back(rest)), e = this.at('Head'), d = spin(back(turned), unit(plus(this.gaze, e, -1))), look = mul(mul(turned, euler(clamp(Math.atan2(d[0], d[2]), -.5, .5), clamp(-Math.atan2(d[1], Math.hypot(d[0], d[2])), -.3, .3))), rest).slice(), flat = mul(look, back(this.get(this.bq, h)));

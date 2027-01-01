@@ -136,8 +136,13 @@ export class Match {
     if (this.delivery) this.play(step);
     this.draw(dt, play); this.flow();
   }
+  // After a boundary the picture stays until the ball has come to rest, is in somebody's hands or has dropped behind the front wall. Not on the clock, where waiting costs runs.
+  linger(since) {
+    const d = this.delivery, [, y, z] = d.ball.p; if (!d.result?.boundary || this.mode === 'time' || since > 4 || d.held || z < -27.2 && y < 1.9 || d.ball.rolling && Math.hypot(d.ball.v[0], d.ball.v[2]) < .6) return;
+    if (this.star) { this.star.after = Math.max(this.star.after, since + .2); this.wait = this.star.after + 1.9; } else this.wait = Math.max(this.wait, since + .5);
+  }
   flow() {
-    const since = this.now - this.done;
+    const since = this.now - this.done; if (this.phase === 'result') this.linger(since);
     if (this.phase === 'intro' && since > TOUR_TIME) this.next(1.2);
     else if (this.phase === 'result' && since > this.wait) { if (this.replays && this.tape?.kind) this.replay(); else this.go(); }
     else if (this.phase === 'replay' && this.delivery && this.delivery.time > this.tape.until) this.go();
@@ -189,12 +194,12 @@ export class Match {
     else if (raise) { B.x ??= NEAR[0]; B.z ??= NEAR[1]; B.yaw = turnTo(B.yaw, 2.4, 6 * play); B.away(now, play, {x: B.x, z: B.z, yaw: B.yaw, mood: 'raise'}); }
     else if (moved) this.wander(B, run, -.56, watch, now, play);
     else { B.x = B.z = undefined; B.yaw = 2.2; B.update(now, play, {ready: this.phase === 'ready' && this.clock > -.8 || !!d && !d.result && !after, delivery: d, watch}); }
-    if (all) { if (after && this.out === 'other' && since > .45) this.leave(N, now, play); else { N.yaw = N.last === null ? 0 : N.yaw; this.wander(N, other || {at: RUNWAY, dir: 0}, -1.55, watch[2] < -17 ? [0, 1, 0] : watch, now, play); } }
+    if (all) { if (after && this.out === 'other' && since > .45) this.leave(N, now, play); else { N.yaw = N.last === null ? 0 : N.yaw; this.wander(N, other || {at: RUNWAY, dir: 0}, -1.8, watch[2] < -17 ? [0, 1, 0] : watch, now, play); } }
     this.umpire.update(now, dt, after && since > .3 ? this.sign : null); this.wickets.update(play);
     const has = team && d?.held && team.holder ? this.men[team.men.indexOf(team.holder)] : this.bowler; if (d) this.ball.place(d.held ? has.palms() : p, d.held ? null : d.ball.spin, play, this.view.eye, !d.held); else this.ball.place(this.bowler.hand(), null, dt, this.view.eye, false);
     if (d && (d.hit || d.live !== null) && !d.held && d.ball.rolling) this.tell('roll', {speed: Math.hypot(d.ball.v[0], d.ball.v[2]), ...this.ear(p)});
     for (const m of [B, N, ...this.men]) if (m.rig.landed) { if (m.rig.mesh.visible && !idle) this.tell('step', this.ear(m.rig.at(m.rig.landed + 'Foot'))); m.rig.landed = null; }
-    this.contact.begin(); for (const m of [B, N, ...this.men, this.umpire]) if (m.rig.mesh.visible) for (const side of ['LeftFoot', 'RightFoot']) { const f = m.rig.at(side); f[1] -= m.rig.ankle; this.contact.add(f, .46); } if (d && !d.held) this.contact.ball(p, this.world.floor(p[2])); this.contact.end();
+    this.contact.begin(); for (const m of [B, N, ...this.men, this.umpire]) if (m.rig.mesh.visible) for (const side of ['LeftFoot', 'RightFoot']) { const f = m.rig.at(side); f[1] -= m.rig.ankle; this.contact.add(f, .46); } if (d && !d.held) this.contact.ball(p, this.world.floor(p)); this.contact.end();
     this.view.update(dt, this); if (all) { const k = this.men[1].rig.at('Hips'), e = this.view.eye; this.men[1].rig.mesh.visible = !(this.mine && e.z > k[2] && Math.hypot(e.x - k[0], e.z - k[2]) < 5); }       // the keeper would stand right in front of the batting camera
     for (const m of this.court.back) m.visible = this.view.eye.z < .9;
     this.renderer.info.reset(); this.court.prepare(this.renderer, now); this.renderer.setClearColor('#8aa3ab', 1); if (this.glow) this.glow.render(dt, this.view.focus, this.view.focal); else this.renderer.render(this.scene, this.view.camera);

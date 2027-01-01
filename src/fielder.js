@@ -5,7 +5,7 @@ export const LOOK = 1 / 80;       // looking ahead can be coarser than the game 
 
 export const ground = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const reachAt = y => y < 1.95 ? .85 : y < 2.45 ? .45 : -1;       // arm's length, less for a jump, nothing above that
-export const EDGE = {x0: -8.5, x1: 7.9, z0: -25, z1: 2.6};       // fences and buildings stop him
+export const EDGE = {x0: -8.5, x1: 7.9, z0: -22.3, z1: 2.6};       // the nets and the boundary stop him
 export const LATE = .15;       // seconds after the meeting time when he stops waiting for a ball that slipped past him
 const ROOM = .7;       // he keeps this far from the batter's middle, near enough to pick up a ball at his feet
 const WAIT = 11;       // seconds after the hit when a ball nobody has picked up is dead
@@ -21,11 +21,12 @@ function around(p, to, c) {
 
 // Distance covered in t seconds from a standing start.
 export const covers = (speed, t) => t <= 0 ? 0 : speed * (t - .3 * (1 - Math.exp(-t / .3)));
-const face = (f, x, z, dt) => { const turn = (Math.atan2(x - f.p[0], z - f.p[1]) - f.face + 9.4248) % 6.2832 - 3.1416; f.face += clamp(turn, -9 * dt, 9 * dt); };
+const face = (f, x, z, dt) => { const turn = (Math.atan2(x - f.p[0], z - f.p[1]) - f.face + 9.4248) % 6.2832 - 3.1416; f.face += clamp(turn, -11 * dt, 11 * dt); };
 // Moves f one step towards goal, round the batter at man, slowing as he gets there. He looks at the ball once he is close.
 export function walk(f, goal, ball, man, speed, dt) {
-  const spot = clear(goal, man), away = ground(f.p, spot), aim = around(f.p, spot, man), leg = ground(f.p, aim), want = away > .55 ? speed : Math.max(0, away / .55) * speed * .6; f.v += clamp(want - f.v, -14 * dt, 9 * dt);
+  const spot = clear(goal, man), away = ground(f.p, spot), aim = around(f.p, spot, man), leg = ground(f.p, aim), turn = Math.cos(Math.atan2(aim[0] - f.p[0], aim[1] - f.p[1]) - f.face), want = away > .55 ? speed * clamp(.55 + .6 * turn, .35, 1) : Math.max(0, away / .55) * speed * .6, was = f.p; f.v += clamp(want - f.v, -14 * dt, 9 * dt);       // he turns first, then runs flat out
   if (away > .05) { const k = Math.min(1, f.v * dt / (leg || 1)); f.p = clear([clamp(f.p[0] + (aim[0] - f.p[0]) * k, EDGE.x0, EDGE.x1), clamp(f.p[1] + (aim[1] - f.p[1]) * k, EDGE.z0, EDGE.z1)], man); }
+  f.v = Math.min(f.v, ground(f.p, was) / dt + 9 * dt);       // held up by a net, he stops instead of running on the spot
   if (away > .4) face(f, aim[0], aim[1], dt); else face(f, ball[0], ball[1], dt);
   return aim !== spot;       // true while going round the batter
 }
@@ -65,7 +66,8 @@ export function makeFielder(world, skill, random = Math.random) {
     const goal = d.time > f.due + (f.goal.spare < 0 || f.detour ? 0 : LATE) ? to : f.goal.p;
     if (d.time > ready) f.detour = walk(f, goal, to, man, skill.speed, dt) || f.detour;
     f.gap = near; const y = d.ball.p[1];
-    if (d.time - d.hitAt < .12 || near > Math.min(reachAt(y), .8) || d.result) return;
+    if (d.result) { if (near < .8 && y < 1.3) { f.mode = 'got'; f.gotAt = d.time; d.held = true; } return; }       // tidying up after a boundary
+    if (d.time - d.hitAt < .12 || near > Math.min(reachAt(y), .8)) return;
     if (!d.landed && !d.touched) {
       if (f.luck < f.sure) { f.mode = 'got'; f.gotAt = d.time; d.caught = d.held = true; }
       else { f.mode = 'drop'; f.dropped = true; d.touched = true; d.ball.v = [d.ball.v[0] * .18 + (f.luck - .5) * 3, 1.2, d.ball.v[2] * .15]; d.ball.spin = [0, 0, 0]; f.mode = 'chase'; ready = d.time + .55; f.luck = 1; rethink(d); }

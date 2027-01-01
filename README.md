@@ -8,6 +8,8 @@ A cricket game for Android and iOS, played on the basketball court at Thapathali
 
 The boundary is the painted rectangle of the basketball court, and only the front line scores: over it on the full is 6, after a bounce is 4. Everything else you run.
 
+White and green pads mark the part of the front line that scores. The red ones in the corners don't. Past the line is the campus wall, and behind that one five-storey building. A ball that hits the front of the building comes back to the court, and one that misses it drops behind the wall. The runs count either way.
+
 **Batting**
 
 - Swipe up to loft the ball, down to keep it on the ground. Lean the swipe left or right to aim. Tap to defend.

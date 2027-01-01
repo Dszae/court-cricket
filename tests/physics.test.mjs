@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {newBall, bowl, makeDelivery, forecast, batAt, planShot, bodyAt, legBefore, size, STEP} from '../src/physics.js';
 import {Batter, Bowler} from '../src/people.js';
-import {BALL, DELIVERIES, LEVELS, SWING} from '../src/config.js';
+import {BALL, COURT, DELIVERIES, LEVELS, PADS, SWING} from '../src/config.js';
+import {walk} from '../src/fielder.js';
 import {ball, deg, file as fileAt, json, many, plain, random, real, reseed} from './help.mjs';
 
 test('a well timed straight loft is six, and a ground shot never is', () => { assert.ok(many(30, () => ball(0)).filter(d => d.result.runs === 6).length >= 28); assert.ok(many(30, () => ball(0, {loft: false, aim: 9 * deg})).every(d => d.result.runs !== 6)); });
@@ -37,6 +38,30 @@ test('a defended ball comes back off the bat, never through it', () => {
 test('the ball stops at the batter\'s body, and that ball still ends', () => {
   const thrown = {ball: newBall([-.45, .6, -8], [0, 1.9, 20])}, d = makeDelivery(plain, thrown, {}); let after = null; for (let i = 0; i < 1000 && !d.result; i++) if (d.step(STEP).some(e => e.kind === 'body')) after ??= d.ball.v[2];
   assert.equal(d.result.why, 'Hit the body'); assert.ok(after !== null && after < 10, `went on at ${after} m/s`);
+});
+// A ball already over the boundary, played on until it stops.
+const after = (p, v) => { const b = newBall(p, v), met = []; for (let i = 0; i < 9 / STEP; i++) { const e = real.advance(b); if (e?.what) met.push(e.what); } return {p: b.p, met}; };
+test('a six into the tall building comes back to the court, and one that misses it drops behind the campus wall', () => {
+  for (const y of [3, 6, 10, 14]) for (const x of [-5, 2, 6]) { const {p, met} = after([x, y, -24], [x * .05, 2, -15]); assert.ok(met.includes('tower')); assert.ok(p[2] > -COURT.front && Math.abs(p[0]) < COURT.net, `hit at ${y} m, ended at ${p}`); }
+  for (const x of [-7.6, 12]) { const {p, met} = after([x, 6, -24], [0, 4, -15]); assert.ok(!met.includes('tower')); assert.ok(p[2] < -27.2 && p[1] > -.5 && p[1] < 1, `ended at ${p}`); }
+});
+test('nothing goes through the front wall, and a ball can lie on a roof', () => {
+  for (const x of [-8, 3, 8]) { const {p, met} = after([x, .8, -23], [0, 1, -22]); assert.ok(met.includes('wall') && p[2] > -27.3, `through the wall at ${p}`); }
+  const {p} = after([19, 14, -10], [0, 0, 0]); assert.ok(p[1] > 10, `fell through H Block to ${p}`);
+});
+test('a four along the ground ends at the pads, from net to net', () => {
+  for (const x of [-8, -3, 4, 8]) { const {p, met} = after([x, .036, -20.9], [0, 0, -9]); assert.ok(met.includes('pad') && p[2] > -PADS.z - .01, `ended at ${p}`); }
+});
+test('a fielder held up by a net stops running', () => {
+  const f = {p: [-8, -10], v: 5, face: -Math.PI / 2}; for (let i = 0; i < 240; i++) walk(f, [-12, -10], [-12, -10], [9, 9], 5, STEP); assert.ok(f.p[0] >= -8.5 && f.v < .2, `still doing ${f.v} m/s`);
+});
+test('the batter holds the bat in both hands, thumbs towards the blade, without breaking his wrists', () => {
+  const file = readFileSync(fileAt('assets/players/batter.bin')), man = new Batter(json('assets/players/batter.json'), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), [null, null, {}]), way = (a, b) => { const p = man.rig.at(a), q = man.rig.at(b), d = [0, 1, 2].map(i => q[i] - p[i]), l = Math.hypot(...d); return d.map(v => v / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const shot of [null, {loft: true}, {loft: false}, {aim: 1.1}, {aim: -1.1}, {defend: true}]) for (const s of [-.1, 0, .15, .3]) {
+    const d = makeDelivery(plain, bowl(() => .5, {type: 'good'}), {}); man.lift = shot ? 1 : 0; if (shot) { d.time = d.ideal.t - SWING.lead; d.swing(shot); d.time = d.swungAt + d.plan.lead + s; } man.update(1, 0, {ready: !!shot, delivery: d, watch: [0, 1, -5]});
+    const q = man.bat.quaternion, down = [2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x)].map(v => -v);
+    for (const side of ['Left', 'Right']) { const bend = Math.acos(dot(way(side + 'ForeArm', side + 'Hand'), way(side + 'Hand', side + 'HandMiddle1'))) * 57.3; assert.ok(bend < 70, `${JSON.stringify(shot)} ${side} wrist bends ${bend.toFixed(0)} at ${s}`); if (!shot) assert.ok(dot(way(side + 'HandPinky1', side + 'HandIndex1'), down) > .3, `${side} hand is upside down`); }
+  }
 });
 test('the body the ball hits is the body on the screen', () => {
   const file = readFileSync(fileAt('assets/players/batter.bin')), man = new Batter(json('assets/players/batter.json'), file.buffer.slice(file.byteOffset, file.byteOffset + file.length), [null, null, {}]); man.lift = 1;

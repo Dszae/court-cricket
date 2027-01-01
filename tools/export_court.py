@@ -29,6 +29,8 @@ ROOM = (2048, 1024)                     # the light picture's size
 NEAR = (-8., 8., -24.4, 4.4)            # the court slab, x0 x1 z0 z1
 FAR = (-62., 62., -92., 32.)
 CREASE, PITCH, SIDE, ROPE = 1.22, 20.12, 6.4, 22.56
+TOWER = dict(x=(-6.2, 9.8), z=(-41.5, -30.5), floors=5, high=3.55)      # the one tall building straight ahead, behind the campus wall
+NET = [(-8, 5.344), (-8.8, 5.344), (-8.8, -24.64)]                      # netting that closes the Library side, like the side by H Block
 rng = np.random.default_rng(3)
 
 
@@ -87,7 +89,7 @@ def town(boundary):
         q = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], float)
         for a, b, c_, d in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)): tris.extend([q[[a, b, c_]], q[[a, c_, d]]]); tint.extend([c] * 2); kinds.extend([KINDS.index(kind)] * 2)
     walls = [(.44, .33, .20), (.46, .40, .30), (.36, .17, .10), (.42, .40, .37), (.30, .37, .33), (.50, .33, .22), (.33, .15, .09), (.38, .19, .12), (.24, .33, .42)]
-    x0, x1, z0, z1 = boundary; spots = [(x, z1 + 13 + row * 15) for row in (0, 1) for x in np.arange(-70, 60, 12.5)] + [(x, z0 - 24 - row * 15) for row in (0, 1) for x in np.arange(-90, 60, 12.5)] + [(x, z) for z in (-49, -63, -77) for x in np.arange(3, 62, 11.5)] + [(x1 + 13 + row * 15, z) for row in (0, 1) for z in np.arange(z0 - 10, z1 + 10, 12.5)]
+    x0, x1, z0, z1 = boundary; spots = [(x, z1 + 13 + row * 15) for row in (0, 1) for x in np.arange(-70, 60, 12.5)] + [(x1 + 13 + row * 15, z) for row in (0, 1) for z in np.arange(-18, z1 + 10, 12.5)]
     for x, z in spots:
         x, z = x + r.normal(0, 1.4), z + r.normal(0, 1.6); w, d, floors = r.uniform(4, 5.6), r.uniform(4, 5.6), int(r.integers(2, 6)); c = np.array(walls[r.integers(len(walls))]) * r.uniform(.75, 1.05); top = floors * 3.05
         box(x - w, x + w, -1, top, z - d, z + d, c, 'brick' if c[0] > 2.4 * c[2] else 'plaster')
@@ -107,7 +109,37 @@ def town(boundary):
                 for s in (-1, 1):
                     for grow, c_, out in ((.09, (.62, .6, .55), .03), (0, (.02, .028, .035), .05)):
                         box(x + i * w - .65 - grow, x + i * w + .65 + grow, y - grow, y + high + grow, z + s * d - out, z + s * d + out, c_); box(x + s * w - out, x + s * w + out, y - grow, y + high + grow, z + i * d - .65 - grow, z + i * d + .65 + grow, c_)
+    tower(box); netting(box)
     return np.array(tris), np.array(tint, float), np.array(kinds)
+
+
+def tower(box):
+    """Five storeys on a concrete frame: brick between the columns, a row of windows on each floor, water tanks on top."""
+    (x0, x1), (z0, z1), n, high = TOWER['x'], TOWER['z'], TOWER['floors'], TOWER['high']; top, frame, white, glass = n * high, (.50, .47, .40), (.66, .64, .59), (.02, .028, .035)
+    box(x0, x1, -1, top, z0, z1, (.40, .17, .10), 'brick')
+    for k in range(n + 1): box(x0 - .1, x1 + .1, k * high - .2, k * high + .12, z0 - .1, z1 + .1, frame, 'plaster')
+    for x in np.linspace(x0 + .2, x1 - .2, 6): box(x - .22, x + .22, -1, top, z1 - .2, z1 + .09, frame, 'plaster')
+    for z in np.linspace(z0 + .2, z1 - .2, 4):
+        for x in (x0, x1): box(x - .09, x + .09, -1, top, z - .22, z + .22, frame, 'plaster')
+    def window(y, mid, half, place):       # place turns (along, out) into the two sides of a box
+        for a, b, lo, hi, c, out, kind in ((-half - .1, half + .1, -.1, 1.8, white, .04, 'plain'), (-half, half, 0, 1.7, glass, .06, 'glass'), (-half - .16, half + .16, -.2, -.1, white, .1, 'plain'), *((q - .03, q + .03, 0, 1.7, white, .08, 'plain') for q in (-half / 3, half / 3)), (-half, half, 1.14, 1.2, white, .08, 'plain')): place(mid + a, mid + b, y + lo, y + hi, out, c, kind)
+    ahead = lambda a, b, y0, y1, out, c, kind: box(a, b, y0, y1, z1 - .02, z1 + out, c, kind)
+    sides = [lambda a, b, y0, y1, out, c, kind: box(x0 - out, x0 + .02, y0, y1, a, b, c, kind), lambda a, b, y0, y1, out, c, kind: box(x1 - .02, x1 + out, y0, y1, a, b, c, kind)]
+    bays, deep = np.linspace(x0 + .2, x1 - .2, 6), np.linspace(z0 + .2, z1 - .2, 4)
+    for k in range(n):
+        for m in (bays[1:] + bays[:-1]) / 2: window(k * high + 1, m, 1., ahead)
+        for m in (deep[1:] + deep[:-1]) / 2: [window(k * high + 1, m, .85, side) for side in sides]
+    for a in ((x0, x1, z1 - .15, z1), (x0, x1, z0, z0 + .15), (x0, x0 + .15, z0, z1), (x1 - .15, x1, z0, z1)): box(a[0], a[1], top, top + 1.05, a[2], a[3], frame, 'plaster')
+    box(x0 + 1, x0 + 5, top, top + 2.9, z0 + 2, z0 + 6, (.40, .17, .10), 'brick'); box(x0 + .8, x0 + 5.2, top + 2.9, top + 3.1, z0 + 1.8, z0 + 6.2, frame, 'plaster')
+    for x in (x1 - 2, x1 - 4.2): box(x - .8, x + .8, top, top + 1.3, z1 - 3.6, z1 - 2, frame, 'plaster'); box(x - .7, x + .7, top + 1.3, top + 2.9, z1 - 3.5, z1 - 2.1, (.012, .013, .016))
+
+
+def netting(box):
+    """Posts, rails and a brick edge for the net on the Library side."""
+    steel, red = (.022, .016, .018), (.33, .045, .035); x, far, near = NET[1][0], NET[2][1], NET[1][1]; box(x - .16, x + .16, -.3, .3, far, near + .16, red)
+    for z in np.linspace(far, near, 12): box(x - .05, x + .05, .3, 4.25, z - .05, z + .05, steel)
+    for y in (.34, 1.62, 2.9, 4.2): box(x - .03, x + .03, y - .03, y + .03, far, near, steel); box(x, NET[0][0], y - .03, y + .03, near - .03, near + .03, steel)
+    box(x, NET[0][0], -.3, .3, near - .16, near + .16, red)
 
 
 def charts(p, normal, dense, size):
@@ -293,18 +325,26 @@ def main():
     wall = lambda x: 326 + (321 - x) * 29 / 148 + 2.3
     lines = [[(284, 408), (306, 408), (306, 538)], [(179, wall(179)), (299.6, wall(299.6)), (318, 346), (345, 350.6), (411, 350.6)]]
     walls = [dict(a=spot(*a), b=spot(*b), top=4.25, bounce=.22, kind='fence') for line in lines for a, b in zip(line, line[1:])]
-    nets = [dict(a=w_['a'], b=w_['b']) for w_ in walls]
+    walls += [dict(a=list(a), b=list(b), top=4.25, bounce=.22, kind='fence') for a, b in zip(NET, NET[1:])]
+    nets = [dict(a=w_['a'], b=w_['b']) for w_ in walls]; roofs = []
+    def block(q, top, bounce=.45, kind='wall'):       # four walls and a flat roof
+        walls.extend(dict(a=q[k], b=q[(k + 1) % 4], top=top, bounce=bounce, kind=kind) for k in range(4)); roofs.append(dict(at=q, y=top))
+    def height(q):       # how tall the model really is there
+        q = np.array(q); u, v = (g.ravel()[:, None] for g in np.meshgrid(np.linspace(.1, .9, 9), np.linspace(.1, .9, 9))); at = q[0] + (q[1] - q[0]) * u + (q[3] - q[0]) * v; o = np.column_stack([at[:, 0], np.full(len(at), 40.), at[:, 1]]); dv = np.tile([0, -1., 0], (len(o), 1)); hit = light.ray.intersects_first(o, dv); tri = light_tris[np.maximum(hit, 0)]; nn = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]); return round(float(np.median(np.where(hit >= 0, 40 - ((tri[:, 0] - o) * nn).sum(1) / (nn[:, 1] * -1 + 1e-12), 0))), 2)
     for x, z, w, h, c, s in json.loads((REPO / 'build/walk/world.json').read_text(encoding='utf-8'))['sites']:
         if 60 < x < 640 and 225 < z < 760:
             q = [(x + i * w * c - j * h * s, z + i * w * s + j * h * c) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            walls += [dict(a=spot(*q[k]), b=spot(*q[(k + 1) % 4]), top=10.7 if (x, z) == (237, 451) else 8.5, bounce=.45, kind='wall') for k in range(4)]       # H Block is taller
+            q = [spot(*c_) for c_ in q]; top = height(q)
+            if top > 1: block(q, top)
+    block([[-14, -12.6], [-11.35, -12.6], [-11.35, 1.6], [-14, 1.6]], 6.75)       # the stair on the front of the Library
+    (x0, x1), (z0, z1) = TOWER['x'], TOWER['z']; block([[x0 - .1, z0 - .1], [x1 + .1, z0 - .1], [x1 + .1, z1 + .1], [x0 - .1, z1 + .1]], round(TOWER['floors'] * TOWER['high'] + 1.05, 2), .45, 'tower')
     lift = lambda y: round((y - FLOOR) * UNIT, 3)
     for z, s in ((367, 1), (525, -1)):
         walls += [dict(a=spot(355.5, z + 6 * s), b=spot(366.5, z + 6 * s), bottom=lift(19), top=lift(25.85), bounce=.55, kind='board'), dict(a=spot(360.2, z - 4 * s), b=spot(361.8, z - 4 * s), top=lift(21), bounce=.45, kind='post')]
     rims = [dict(at=[0, round((20.2 - FLOOR) * UNIT, 3), spot(361, z + 8 * s)[1]], r=round(1.43 * UNIT, 3)) for z, s in ((367, 1), (525, -1))]
-    walls.append(dict(a=[-30, -36.5], b=[20, -36.5], top=1.6, bounce=.4, kind='wall'))
+    walls += [dict(a=[-9.4, -26.87], b=[30, -27.67], top=1.9, bounce=.4, kind='wall'), dict(a=[-9.4, -26.87], b=[-8.24, -60], top=1.9, bounce=.4, kind='wall')]       # the campus wall, where it stands in the model
     steps = [dict(z=spot(361, z)[1], y=lift(y)) for z, y in ((530, .93), (536.5, 0))]
-    (OUT / 'court.json').write_text(json.dumps(dict(stride=32, points=base, indices=len(index), parts=parts, nets=nets, near=NEAR, far=FAR, walls=walls, steps=steps, rims=rims, blockers=[len(corners), len(order)])))
+    (OUT / 'court.json').write_text(json.dumps(dict(stride=32, points=base, indices=len(index), parts=parts, nets=nets, near=NEAR, far=FAR, walls=walls, steps=steps, rims=rims, roofs=roofs, blockers=[len(corners), len(order)])))
     print(len(index) // 3, 'triangles', base, 'points', (OUT / 'court.bin').stat().st_size, 'bytes'); print([(p_['kind'], p_['back'], p_['count'] // 3) for p_ in parts]); print({q.name: q.stat().st_size for q in OUT.glob('*.jpg')})
 
 

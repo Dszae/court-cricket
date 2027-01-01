@@ -1,6 +1,6 @@
 // Ball, bat and ground. The batter's stumps stand at the origin, the bowler is at -z, +x is the off side of a right-hander.
 // Everything runs in fixed steps, so it plays the same at any frame rate. No screen code here, so Node can test it.
-import {COURT, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, STRENGTH, SWING, DELIVERIES, LEVELS} from './config.js';
+import {COURT, PADS, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, STRENGTH, SWING, DELIVERIES, LEVELS} from './config.js';
 
 export const STEP = 1 / 240, FINE = 10;       // the bat moves 6 cm in a step, so near it each step is cut in ten
 export const RELEASE = [.38, 2.12, -(COURT.pitch - COURT.crease - .35)];
@@ -48,8 +48,13 @@ function impact(b, n, e, grip, moving = [0, 0, 0], other = Infinity) {
 
 const onMat = p => Math.abs(p[0]) < 1.36 && p[2] < 1.25 && p[2] > -COURT.pitch - 1.25;
 const RIM = .012;       // half the thickness of the hoop's iron
-export function makeWorld({walls = [], steps = [], rims = []} = {}) {
-  const solid = walls.map(w => { const d = [w.b[0] - w.a[0], w.b[1] - w.a[1]], l = Math.hypot(...d); return {...w, l, u: [d[0] / l, d[1] / l]}; });
+// Off the front of the tall building the ball always clears the campus wall and comes down on the court, which a true bounce would only manage half the time.
+function rebound(b) {
+  const up = Math.max(b.v[1] * .5, 2), t = (up + Math.sqrt(up * up + 2 * AIR.gravity * b.p[1])) / AIR.gravity; b.v = [clamp(b.v[0], (-5 - b.p[0]) / t, (5 - b.p[0]) / t), up, Math.max(b.v[2], 13 / t)]; b.spin = [0, 0, 0];
+}
+const FOAM = [[-COURT.net, PADS.gate[0]], [PADS.gate[1], COURT.net]].map(([x0, x1]) => ({a: [x0, -PADS.z], b: [x1, -PADS.z], top: PADS.high, bounce: .2, kind: 'pad'}));
+export function makeWorld({walls = [], steps = [], rims = [], roofs = []} = {}) {
+  const solid = [...walls, ...FOAM].map(w => { const d = [w.b[0] - w.a[0], w.b[1] - w.a[1]], l = Math.hypot(...d); return {...w, l, u: [d[0] / l, d[1] / l]}; });
   // Ball against the hoop's ring. It is thin, so the way since the last step is checked in small pieces.
   function hoop(b, from) {
     for (const {at, r} of rims) {
@@ -63,17 +68,19 @@ export function makeWorld({walls = [], steps = [], rims = []} = {}) {
     }
     return null;
   }
-  const floor = z => { let y = 0; for (const s of steps) if (z < s.z) y = s.y; return y; };
+  const over = (q, x, z) => { let side = 0; for (let i = 0; i < 4; i++) { const [ax, az] = q[i], [bx, bz] = q[(i + 1) % 4], s = Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax)); if (s && side && s !== side) return false; side ||= s; } return true; };
+  // What lies under a point: a roof if it is above one, else the ground.
+  const floor = ([x, y, z]) => { let low = 0; for (const s of steps) if (z < s.z) low = s.y; for (const r of roofs) if (r.y > low && y > r.y - .25 && over(r.at, x, z)) low = r.y; return low; };
   // One fixed step. Returns what the ball touched.
   function advance(b, dt = STEP) {
     const from = b.p; let event = null;
     if (b.rolling) {
       const speed = Math.hypot(b.v[0], b.v[2]), slow = Math.max(0, speed - SURFACES.rolling * dt), k = speed ? slow / speed : 0;
-      b.v = [b.v[0] * k, 0, b.v[2] * k]; b.p = add(b.p, b.v, dt); b.p[1] = floor(b.p[2]) + BALL.radius;
+      b.v = [b.v[0] * k, 0, b.v[2] * k]; b.p = add(b.p, b.v, dt); const ground = floor(b.p) + BALL.radius; if (b.p[1] - ground > .05) b.rolling = false; else b.p[1] = ground;       // off an edge it falls
       b.spin = [b.v[2] / BALL.radius, 0, -b.v[0] / BALL.radius];       // it turns exactly as fast as it travels
     } else {
       fly(b, dt);
-      const ground = floor(b.p[2]) + BALL.radius;
+      const ground = floor(b.p) + BALL.radius;
       if (b.p[1] < ground && b.v[1] < 0) {
         const down = -b.v[1], s = onMat(b.p) ? SURFACES.mat : SURFACES.concrete;
         b.p[1] = ground; b.bounces++; if (b.seam && b.bounces === 1) b.v[0] += b.seam;       // the raised seam grips and kicks it sideways, once
@@ -91,7 +98,7 @@ export function makeWorld({walls = [], steps = [], rims = []} = {}) {
       const along = (b.p[0] - w.a[0]) * w.u[0] + (b.p[2] - w.a[1]) * w.u[1]; if (along < 0 || along > w.l) continue;
       if (s0 * s > BALL.radius + .5) continue;       // it was never beside this wall
       const n = [-w.u[1] * s, 0, w.u[0] * s]; b.p = add(b.p, n, BALL.radius - s1 * s);
-      const force = impact(b, n, w.bounce, .3); if (force > .5) event = {kind: 'wall', what: w.kind, force};
+      const force = impact(b, n, w.bounce, .3); if (w.kind === 'tower' && n[2] > .9 && b.p[1] > 2) rebound(b); if (force > .5) event = {kind: 'wall', what: w.kind, force};
     }
     return event;
   }
@@ -182,8 +189,8 @@ export function batAt(plan, s) {
 const POSE = {
   stand: [[-.54, .82, -.92], [-.38, 1.34, -.91], [-.33, 1.5, -.94], [-.35, .5, -1.21], [-.57, .05, -1.31], [-.31, .48, -.74], [-.56, .05, -.68]],
   drive: [[-0.21, 0.83, 0.19], [-0.15, 1.35, 0.06], [-0.12, 1.52, 0.01], [-0.14, 0.54, -0.18], [-0.28, 0.05, -0.21], [-0.27, 0.48, 0.48], [-0.49, 0.05, 0.66]],
-  off: [[-.27, .65, .09], [-.12, 1.17, .05], [-.08, 1.34, .01], [0, .38, -.03], [-.29, .05, .07], [.01, .38, .35], [-.31, .05, .49]],
-  leg: [[-.14, .6, .2], [-.04, 1.13, .11], [-.02, 1.3, .07], [-.3, .33, -.18], [-.43, .05, .15], [.25, .39, .43], [.01, .05, .69]],
+  off: [[-.36, .82, .17], [-.2, 1.34, .13], [-.16, 1.48, .09], [-.1, .49, .05], [-.27, .05, .14], [-.11, .46, .34], [-.33, .05, .44]],
+  leg: [[-.14, .78, .3], [-.04, 1.31, .21], [-.02, 1.45, .16], [-.25, .44, -.05], [-.38, .05, .18], [.18, .44, .47], [-.02, .05, .65]],
   block: [[-0.19, 0.83, 0.06], [-0.05, 1.34, -0.05], [-0.01, 1.5, -0.1], [-0.1, 0.54, -0.32], [-0.26, 0.05, -0.35], [-0.26, 0.49, 0.4], [-0.44, 0.05, 0.62]],
 };
 const LIMBS = [[0, 1, .15], [1, 2, .12], [0, 3, .085], [3, 4, .085], [0, 5, .085], [5, 6, .085]];       // from joint, to joint, thickness
@@ -283,7 +290,7 @@ export function makeDelivery(world, thrown, {rules = {wides: false}, level = LEV
     if (d.glass && board && bat) return finish('runs', 6, 'Off the backboard', '', {boundary: true});
     const gone = Math.hypot(x, z + 1.4); if (!d.landed) d.carry = gone; d.far = Math.max(d.far, gone);
     const crossed = z < -COURT.front && lastZ >= -COURT.front; lastZ = z;       // coming in from the side, off a building, doesn't count
-    if (crossed && Math.abs(x) <= COURT.side + .3) return d.thrownIn ? finish('runs', 4 + ran, 'Overthrows', '', {boundary: true, ran}) : finish('runs', d.landed || d.touched || !bat ? 4 : 6, '', '', {boundary: true});
+    if (crossed && Math.abs(x) <= COURT.rope) return d.thrownIn ? finish('runs', 4 + ran, 'Overthrows', '', {boundary: true, ran}) : finish('runs', d.landed || d.touched || !bat ? 4 : 6, '', '', {boundary: true});
     // Their walls stop anything lower, so a ball above the footprint that has touched nothing went over the roof.
     const over = bat && !d.landed && !d.touched && BLOCKS.find(b => x > b.x[0] && x < b.x[1] && z > b.z[0] && z < b.z[1]);
     if (over) { const why = `Over ${over.name}`; return roof === 'six' ? finish('runs', 6, why, '', {boundary: true}) : d.hit.edged || d.safe ? finish('dot', 0, why, 'edged') : finish('out', 0, why, 'side', {out: {how: 'side', who: 'striker', end: 'near'}}); }
