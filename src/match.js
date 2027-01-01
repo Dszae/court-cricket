@@ -57,12 +57,12 @@ export class Match {
     const all = this.kind === 'match' && this.phase !== 'menu'; for (const [i, m] of this.men.entries()) if (i) m.rig.mesh.visible = all; this.runner.rig.mesh.visible = this.runner.bat.visible = all; this.mark.visible = false;
     const balls = this.kind === 'match' ? this.game.innings.reduce((s, i) => s + i.balls, 0) : this.innings.balls; this.court.at(this.light === 'moving' ? later(TIMES.afternoon[1], balls) : (TIMES[this.light] || TIMES.afternoon)[1]);
   }
-  // solo: {mode, level}. A match also takes teams [mine, theirs], overs, rules (campus or standard) and first (0 if the player's side bats).
-  start({mode = 'six', level = 'beginner', overs = 2, rules = 'campus', teams, first = 0, light} = {}) {
+  // solo: {mode, level}. A match also takes teams [mine, theirs], overs, rules (campus or standard) and first (0 if the player's side bats). game: a saved match to carry on with.
+  start({mode = 'six', level = 'beginner', overs = 2, rules = 'campus', teams, first = 0, light, game} = {}) {
     if (light) this.light = light;
     this.level = LEVELS[level]; this.mode = mode; this.kind = MODES[mode].kind; this.levelName = level; this.seen = []; this.tape = null; this.spot = null;
     if (this.kind === 'solo') { this.rules = MODES[mode].rules; this.innings = newSolo(mode, level); this.game = null; this.clothe(); this.score(); return this.next(1.3); }
-    this.rules = RULES[rules].rules; this.game = newMatch(teams, {rules: this.rules, overs, first, target: mode === 'match' ? chaseTarget(overs, level, this.random) : null}); this.innings = current(this.game); this.clothe(); this.score();
+    this.rules = RULES[rules].rules; this.game = game || newMatch(teams, {rules: this.rules, overs, first, target: mode === 'match' ? chaseTarget(overs, level, this.random) : null}); this.innings = current(this.game); this.clothe(); this.score();
     this.phase = 'intro'; this.standBy(); this.view.cut = true; this.clock = -9; this.tell('intro', this.game);
   }
   score() { this.tell('score', {innings: this.innings, game: this.kind === 'match' ? this.game : null, mine: this.mine}); }

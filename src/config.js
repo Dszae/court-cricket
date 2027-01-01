@@ -6,13 +6,14 @@ export const STUMPS = {height: .711, half: .114};
 export const BLADE = {top: .16, length: .56, half: .054, thick: .024, sweet: .53};       // along the bat, measured from the hands
 export const AIR = {gravity: 9.81, density: 1.2};
 export const SURFACES = {mat: {bounce: .72, fade: .007, grip: .3}, concrete: {bounce: .68, fade: .012, grip: .28}, rolling: 1.7};
+export const STRENGTH = {loft: .76, ground: .68};       // how hard the bat swings. Much more loft and a mistimed hit clears the line too, so there is no reason to play anything else
 export const SWING = {lead: .16, follow: .34};       // from the swipe to the ball, and through to the finish
 
 // Bowling gets harder by getting smarter and tidier, not only faster. assist forgives timing: 1 is none.
 export const LEVELS = {
-  beginner: {name: 'Beginner', pace: .88, scatter: 1.5, assist: .5, field: {react: .5, speed: 4.6, hands: .55}, mix: {good: 5, full: 4, slower: 2, medium: 4}, bat: {spread: .062, line: .046, daring: .35, read: .4}},
-  intermediate: {name: 'Intermediate', pace: 1, scatter: 1, assist: .75, field: {react: .36, speed: 5.4, hands: .75}, mix: {good: 4, full: 2, outswing: 2, inswing: 2, short: 1.5, slower: 1.5, yorker: 1, offbreak: 1, toss: .6}, bat: {spread: .046, line: .034, daring: .5, read: .7}},
-  expert: {name: 'Expert', pace: 1.1, scatter: .55, assist: 1, field: {react: .27, speed: 6, hands: .9}, mix: {good: 3, outswing: 2, inswing: 2, short: 1.5, bouncer: 1, slower: 2, yorker: 2.5, offbreak: 1.5, legbreak: 1.5, cutter: 1.5, googly: 1, topspin: .8, slider: .6, legcutter: 1}, bat: {spread: .032, line: .024, daring: .7, read: .9}},
+  beginner: {name: 'Beginner', pace: .88, scatter: 1.5, assist: .5, field: {react: .5, speed: 4.6, hands: .55}, mix: {good: 5, full: 4, slower: 2, medium: 4}, bat: {spread: .05, line: .038, daring: .45, read: .4}},
+  intermediate: {name: 'Intermediate', pace: 1, scatter: 1, assist: .75, field: {react: .36, speed: 5.4, hands: .75}, mix: {good: 4, full: 2, outswing: 2, inswing: 2, short: 1.5, slower: 1.5, yorker: 1, offbreak: 1, toss: .6}, bat: {spread: .035, line: .026, daring: .62, read: .7}},
+  expert: {name: 'Expert', pace: 1.1, scatter: .55, assist: 1, field: {react: .27, speed: 6, hands: .9}, mix: {good: 3, outswing: 2, inswing: 2, short: 1.5, bouncer: 1, slower: 2, yorker: 2.5, offbreak: 1.5, legbreak: 1.5, cutter: 1.5, googly: 1, topspin: .8, slider: .6, legcutter: 1}, bat: {spread: .024, line: .018, daring: .8, read: .9}},
 };
 // pace in m/s, length from the stumps to the bounce, line at the stumps (+ is off), swing sideways force, seam sideways kick off the pitch in m/s,
 // spin in rad/s (+ turns in from the off side), top: forward spin, which dips and climbs, or backward (-), which floats and skids

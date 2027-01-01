@@ -12,7 +12,7 @@ export const MODES = {
   practice: {name: 'Practice', kind: 'solo', about: 'Pick a delivery and bat as long as you like. Nothing counts against you.', rules: {...CAMPUS, wides: false}},
 };
 export const SECONDS = 120, COST = 10;       // the Time Challenge, and what a wicket costs
-const PAR = {beginner: 5, intermediate: 7.5, expert: 10};       // runs an over a chase asks for
+const PAR = {beginner: 7, intermediate: 9, expert: 11};       // runs an over a chase asks for: what the computer makes at that level (tools/simulate.mjs)
 export const chaseTarget = (overs, level, random = Math.random) => Math.round(overs * PAR[level] + (random() - .3) * overs * 2) + 1;
 
 export const newSolo = (mode = 'six', level = 'intermediate') => ({mode, level, score: 0, balls: 0, wickets: 0, fours: 0, sixes: 0, extras: 0, left: 6, seconds: mode === 'time' ? SECONDS : null, recent: [], timing: {perfect: 0, good: 0, poor: 0, missed: 0}, over: null});

@@ -1,6 +1,6 @@
 // Everything that is remembered between games. Kept apart from storage so it can be tested, and so scores could go online later.
 import {goodCup} from './cup.js';
-import {extras, overs} from './rules.js';
+import {RULES, extras, overs} from './rules.js';
 
 export const KEY = 'court-cricket-2', OLD = 'court-cricket-best', VERSION = 3;
 export const KITS = {
@@ -24,9 +24,12 @@ const COUNTS = ['runs', 'balls', 'fours', 'sixes', 'wickets', 'matches', 'inning
 export const SETTINGS = {music: .4, sound: .9, quality: 'auto', camera: 'close', replays: true, shake: true, haptics: true, light: 'afternoon', commentary: true, running: 'auto', fps: false, level: 'beginner', overs: 2};
 const CHOICES = {quality: ['auto', 'low', 'medium', 'high', 'ultra'], camera: ['close', 'high'], light: ['moving', 'morning', 'noon', 'afternoon', 'golden', 'evening'], running: ['auto', 'manual'], level: ['beginner', 'intermediate', 'expert'], overs: [1, 2, 5, 10]};
 
-export const empty = () => ({version: VERSION, career: Object.fromEntries(COUNTS.map(k => [k, 0])), history: [], earned: [], kit: 'campus', bat: 'classic', skin: 'a', name: '', cup: null, settings: {...SETTINGS}, seen: false});
+export const empty = () => ({version: VERSION, career: Object.fromEntries(COUNTS.map(k => [k, 0])), history: [], earned: [], kit: 'campus', bat: 'classic', skin: 'a', name: '', cup: null, game: null, settings: {...SETTINGS}, seen: false});
 export const cleanName = v => v.replace(/[^\p{L}\p{M}\p{N} .'-]/gu, '').trimStart().slice(0, 14);
 const count = v => Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+// A match left half way: {mode, options, game}. options is what it was started with, game is the match as rules.js keeps it.
+const goodInnings = s => !!s && ['score', 'balls', 'wickets', 'striker', 'other', 'overs', 'limit', 'quota'].every(k => Number.isInteger(s[k]) && s[k] >= 0) && !!s.rules && !!s.extras && !!s.timing && [s.recent, s.fall, s.order, s.batters, s.bowlers].every(Array.isArray) && [...s.batters, ...s.bowlers].every(p => typeof p?.name === 'string') && !!s.batters[s.striker] && !!s.batters[s.other] && (s.bowler === null || !!s.bowlers[s.bowler]);
+const goodGame = (v, cup) => { const o = v?.options, g = v?.game; return !!o && !!g && ['quick', 'cup', 'match', 'custom'].includes(v.mode) && (v.mode !== 'cup' || !!cup && cup.champion === null) && CHOICES.level.includes(o.level) && (o.rules === undefined || o.rules in RULES) && Array.isArray(g.teams) && g.teams.length === 2 && g.teams.every(t => typeof t?.name === 'string' && t.players?.length === 5) && !!g.rules && g.result === null && Array.isArray(g.innings) && g.innings.length > 0 && g.innings.every(goodInnings) && Array.isArray(g.batting) && g.batting.length === g.innings.length && g.batting.every(i => i === 0 || i === 1); };
 // Whatever was on the phone, broken or old, comes out as a complete and valid save.
 export function repair(text, oldBest) {
   const out = empty(); let raw = null; try { raw = JSON.parse(text); } catch {}
@@ -34,7 +37,7 @@ export function repair(text, oldBest) {
   for (const k of COUNTS) out.career[k] = count(raw.career?.[k]);
   if (Array.isArray(raw.history)) out.history = raw.history.filter(h => h && Number.isFinite(h.score) && Number.isFinite(h.balls) && typeof h.mode === 'string').slice(0, 60).map(h => ({mode: h.mode, level: String(h.level), score: count(h.score), balls: count(h.balls), sixes: count(h.sixes), fours: count(h.fours), wickets: count(h.wickets), why: String(h.why || ''), won: h.won ?? null, at: count(h.at), ...(Array.isArray(h.card) && {card: h.card.slice(0, 6).map(String), took: count(h.took), gave: count(h.gave)})}));
   if (Array.isArray(raw.earned)) out.earned = ACHIEVEMENTS.map(a => a.id).filter(id => raw.earned.includes(id));
-  const open = item => item && (!item.need || out.earned.includes(item.need)); if (open(KITS[raw.kit])) out.kit = raw.kit; if (open(BATS[raw.bat])) out.bat = raw.bat; out.seen = raw.seen === true; if (raw.skin in SKINS) out.skin = raw.skin; if (typeof raw.name === 'string') out.name = cleanName(raw.name); if (goodCup(raw.cup)) out.cup = raw.cup;
+  const open = item => item && (!item.need || out.earned.includes(item.need)); if (open(KITS[raw.kit])) out.kit = raw.kit; if (open(BATS[raw.bat])) out.bat = raw.bat; out.seen = raw.seen === true; if (raw.skin in SKINS) out.skin = raw.skin; if (typeof raw.name === 'string') out.name = cleanName(raw.name); if (goodCup(raw.cup)) out.cup = raw.cup; if (goodGame(raw.game, out.cup)) out.game = raw.game;
   if (raw.settings?.light === 'day') out.settings.light = 'afternoon';       // from version 2
   for (const [k, v] of Object.entries(raw.settings || {})) if (k in SETTINGS && typeof v === typeof SETTINGS[k] && (!CHOICES[k] || CHOICES[k].includes(v))) out.settings[k] = typeof v === 'number' && !CHOICES[k] ? Math.min(1, Math.max(0, v)) : v;
   return out;

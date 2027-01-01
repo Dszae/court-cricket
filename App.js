@@ -10,6 +10,7 @@ import {Stage} from './src/stage';
 import {MODES, newSolo} from './src/scoring';
 import {mySide, report as tableUp} from './src/cup';
 import {closing, lineFor} from './src/commentary';
+import {current, overs} from './src/rules';
 import {KEY, OLD, empty, record, recordMatch, repair} from './src/career';
 import {closeSound, hush, levels, openSound, play, say, wake} from './src/sound';
 import {Bar, C, Go, T} from './src/ui/parts';
@@ -31,7 +32,7 @@ function Game() {
   useEffect(() => { if (settings) levels(settings, !playing); }, [settings, playing]);
   // The match reads its choices directly, so nothing has to be passed on every frame.
   const apply = useCallback(m => { const v = kept.current; if (!m || !v) return; m.replays = v.settings.replays; m.view.high = v.settings.camera === 'high'; m.view.shaky = v.settings.shake; m.manual = v.settings.running === 'manual'; if (m.phase === 'menu') m.lit(v.settings.light); m.wear({kit: v.kit, bat: v.bat, skin: v.skin}); }, []);
-  useEffect(() => { apply(match.current); }, [save, apply]);
+  useEffect(() => { apply(match.current); }, [settings, save?.kit, save?.bat, save?.skin, apply]);       // not on every save: a saved ball would dress the next batter while the last one walks off
   useEffect(() => { if (match.current) match.current.idle = !['menu', 'play', 'over', 'loading'].includes(screen); }, [screen]);       // full pages cover the court, so it isn't drawn behind them
   const hold = useCallback(on => { setPaused(on); if (on) hush(); const m = match.current; if (!m) return; m.hold = on; if (!on && m.phase === 'ready' && m.bowling) m.aim(); }, []);
   const menu = useCallback(() => { const m = match.current; if (m) { m.stop(); m.lit(kept.current.settings.light); } hush(); hold(false); setIntro(null); setSeen(CLEAR); setScreen('menu'); }, [hold]);
@@ -49,13 +50,14 @@ function Game() {
     if (game) {
       const won = game.result.winner === null ? null : game.result.winner === 0;
       if (m === 'cup' && was.cup) { const by = i => game.innings[game.batting.indexOf(i)], balls = s => s.over.how === 'allout' ? s.overs * 6 : s.balls, cup = tableUp(was.cup, {runs: [by(0).score, by(1).score], balls: [balls(by(0)), balls(by(1))], won}); champion = cup.champion === 0; next = {...was, cup}; }
+      next = {...next, game: null};
       ({save: next, earned} = recordMatch(next, game, {mode: m, level, champion}, Date.now())); if (was.settings.commentary) say(closing(game));
     } else ({save: next, earned} = record(was, innings, Date.now()));
     setEnd({innings, game, mode: m, earned, champion, best: m === 'six' && innings.score > was.career.highest, row: next === was ? null : next.history[0]}); if (next !== was) keep(next); setSeen(CLEAR); setIntro(null); setScreen('over');
   }, [keep]);
   const tell = (kind, d) => {
-    if (kind === 'score') setScore(d);
-    else if (kind === 'intro') { wipe(); setSeen(CLEAR); const s = d.innings[0]; setIntro([`${d.teams[0].name} v ${d.teams[1].name}`, s.target ? `Target ${s.target} from ${s.overs * 6} balls` : `${s.side} bat first. ${s.overs} over${s.overs > 1 ? 's' : ''} a side.`]); play('cheer', .5); }
+    if (kind === 'score') { setScore(d); if (d.game) change({game: {mode: match.current.mode, options: options.current, game: d.game}}); }
+    else if (kind === 'intro') { wipe(); setSeen(CLEAR); const s = current(d); setIntro([`${d.teams[0].name} v ${d.teams[1].name}`, s.balls || d.innings.length > 1 ? `${s.side} ${s.score}-${s.wickets} after ${overs(s.balls)} overs` : s.target ? `Target ${s.target} from ${s.overs * 6} balls` : `${s.side} bat first. ${s.overs} over${s.overs > 1 ? 's' : ''} a side.`]); play('cheer', .5); }
     else if (kind === 'ready') { wipe(); if (match.current.kind === 'match') setIntro(null); show({...CLEAR, state: 'ready', panel: null}); }
     else if (kind === 'choose') { wipe(); setIntro(null); setSeen({...CLEAR, panel: {kind, list: d}}); }
     else if (kind === 'aim') { wipe(); setIntro(null); setSeen({...CLEAR, panel: {kind, ...d}}); }
@@ -80,16 +82,17 @@ function Game() {
   const ready = m => { match.current = m; m.lit(kept.current.settings.light); apply(m); setScreen('menu'); };
   // Drops to the lower picture size once, and only between games.
   const pace = s => { console.log(`frames ${s.fps.toFixed(0)}/s, work ${s.work.toFixed(1)} ms, ${s.calls} draws, ${s.triangles} triangles`); if (settings?.fps) setSpeed(s); slow.current = s.fps < SLOW ? slow.current + 1 : 0; if (slow.current > 2 && settings?.quality === 'auto' && auto === 'medium' && screen === 'menu') { slow.current = 0; setAuto('low'); setScreen('loading'); } };
-  const begin = (m, more = {}) => {
-    const now_ = kept.current.settings, solo = MODES[m].kind === 'solo'; options.current = more; setMode(m); setPaused(false); setSeen(CLEAR); setScreen('play'); const g = match.current; g.hold = false; g.idle = false; g.practice.type = type; g.lit(now_.light); g.start({mode: m, level: now_.level, overs: now_.overs, ...more});
+  const begin = (m, more = {}, game) => {
+    const now_ = kept.current.settings, solo = MODES[m].kind === 'solo', o = {level: now_.level, overs: now_.overs, ...more}; options.current = o; setMode(m); setPaused(false); setSeen(CLEAR); setScreen('play'); const g = match.current; g.hold = false; g.idle = false; g.practice.type = type; g.lit(now_.light); g.start({mode: m, ...o, game});
     if (solo) setIntro({six: ['Six balls to hit a six', 'Over the front line. Never over the Library or H Block.'], time: ['Two minutes', 'Score all you can. A wicket costs ten seconds.'], practice: ['Practice', 'Swipe up to loft, down to keep it low, tap to defend.']}[m]);
   };
+  const resume = () => { const g = kept.current.game; begin(g.mode, g.options, g.game); };
   const again = () => { if (mode === 'cup') { menu(); setScreen('cup'); return; } const o = options.current; begin(mode, o.teams ? {...o, teams: [mySide(kept.current.name, kept.current.kit), o.teams[1]], first: mode === 'match' ? 0 : 1 - o.first} : o); };
   const quit = () => { hold(false); const g = match.current; if (mode === 'practice' && g.innings.balls) g.finish(); else menu(); };
   // The shot starts as soon as the finger has clearly moved, not when it lifts, so timing feels exact.
   const flick = e => {
     const t = touch.current, g = match.current, {pageX, pageY} = e.nativeEvent; if (!t || !g) return; if (g.phase === 'aim') return g.point(pageX / width * 2 - 1, 1 - pageY / height * 2); if (t.used) return; const dx = pageX - t.x, dy = pageY - t.y, far = Math.hypot(dx, dy); if (far < FLICK) return;
-    t.used = true; const a = Math.atan2(dx, Math.abs(dy)); g.swing({aim: a * (.5 + .5 * Math.abs(a) / (Math.PI / 2)), loft: dy < 0, power: .84 + Math.min(.16, far / Math.max(8, Date.now() - t.at) * .13)});
+    t.used = true; const a = Math.atan2(dx, Math.abs(dy)); g.swing({aim: a * (.5 + .5 * Math.abs(a) / (Math.PI / 2)), loft: dy < 0, power: .9 + Math.min(.1, far / Math.max(8, Date.now() - t.at) * .08)});
   };
   const press = e => { touch.current = {x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, at: Date.now()}; const g = match.current; if (g?.phase === 'aim') flick(e); else if (g?.phase === 'ready' && g.bowling) { g.letGo(); touch.current.used = true; } };
   const lift = e => { flick(e); const t = touch.current, g = match.current; if (t && !t.used && g && g.phase !== 'aim') { t.used = true; if (g.phase === 'ball') g.swing({defend: true}); else g.skip(); } };
@@ -100,7 +103,7 @@ function Game() {
     <Animated.View style={[StyleSheet.absoluteFill, {backgroundColor: C.ink, opacity: cut}]} pointerEvents="none" />
     {playing && <><View style={StyleSheet.absoluteFill} accessibilityLabel="Pitch. Swipe up to loft the ball, down to keep it low, tap to defend." onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderGrant={press} onResponderMove={flick} onResponderRelease={lift} />
       {(seen.panel?.kind === 'break' ? <Break game={score.game} onNext={() => match.current.resume()} /> : <Hud {...score} {...seen} intro={paused ? null : intro} practice={mode === 'practice' ? type : undefined} onPractice={k => { setType(k); match.current.practice.type = k; }} onPause={() => hold(true)} onMatch={(act, v) => match.current[act](v)} speed={settings.fps ? speed : null} />)}{paused && <Paused game={score.game} practice={mode === 'practice' && score.innings.balls > 0} onResume={() => hold(false)} onQuit={quit} />}</>}
-    {screen === 'menu' && <Menu save={save} go={setScreen} />}{MODES[screen] && screen !== 'cup' && <Setup key={screen} mode={screen} save={save} set={set} onBack={back} onStart={o => begin(screen, o)} />}{screen === 'cup' && <Cup {...box} set={set} keep={change} onStart={o => begin('cup', o)} />}
+    {screen === 'menu' && <Menu save={save} go={setScreen} onResume={resume} />}{MODES[screen] && screen !== 'cup' && <Setup key={screen} mode={screen} save={save} set={set} onBack={back} onStart={o => begin(screen, o)} />}{screen === 'cup' && <Cup {...box} set={set} keep={change} onResume={resume} onStart={o => begin('cup', o)} />}
     {screen === 'stats' && <Stats {...box} />}{screen === 'awards' && <Awards {...box} />}{screen === 'player' && <Player {...box} wear={change} />}
     {screen === 'settings' && <Settings {...box} speed={speed} set={c => { if (c.quality && (c.quality === 'auto' ? auto : c.quality) !== quality) setScreen('loading'); set(c); }} reset={keep} />}
     {screen === 'over' && end && <Card {...end} onAgain={again} onMenu={menu} />}

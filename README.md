@@ -25,6 +25,7 @@ The boundary is the painted rectangle of the basketball court, and only the fron
 
 - **Quick Match.** A toss, then an innings each, 1 to 10 overs.
 - **Tournament.** Four departments play each other, and the top two meet in the final. It's saved after every match.
+- A match is saved after every ball. If you leave or the app closes, press Carry on in the menu. There is one saved match, and starting another replaces it.
 - **Run Chase.** You only bat, with a target.
 - **Six Challenge.** Six balls to hit a six, and every six gives you six fresh balls. Miss a ball or leave it and you're out.
 - **Time Challenge.** Two minutes. A wicket costs ten seconds.

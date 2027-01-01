@@ -10,7 +10,7 @@ export const side = d => ({name: d.name, kit: d.kit, players: d.players.map((nam
 export const mySide = (name, kit) => side({name: 'Campus XI', kit, players: [name || 'You', 'Roshan', 'Dinesh', 'Sujan', 'Amrit']});
 export const rival = (random = Math.random) => side(DEPARTMENTS[Math.floor(random() * DEPARTMENTS.length)]);
 
-const ROUNDS = [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]], PAR = {beginner: 6.5, intermediate: 8, expert: 9.3};
+const ROUNDS = [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]], PAR = {beginner: 7, intermediate: 9, expert: 11};
 export function newCup({level = 'beginner', overs = 2, random = Math.random} = {}) { const pool = [...DEPARTMENTS]; const teams = ['Campus XI', ...[0, 1, 2].map(() => pool.splice(Math.floor(random() * pool.length), 1)[0].name)]; return {level, overs, teams, played: [], champion: null}; }
 // Points, then net run rate. A side that is all out is counted as having used all its overs.
 export function table(cup) {

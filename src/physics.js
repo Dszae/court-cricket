@@ -1,6 +1,6 @@
 // Ball, bat and ground. The batter's stumps stand at the origin, the bowler is at -z, +x is the off side of a right-hander.
 // Everything runs in fixed steps, so it plays the same at any frame rate. No screen code here, so Node can test it.
-import {COURT, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, SWING, DELIVERIES, LEVELS} from './config.js';
+import {COURT, BLOCKS, BALL, STUMPS, BLADE, AIR, SURFACES, STRENGTH, SWING, DELIVERIES, LEVELS} from './config.js';
 
 export const STEP = 1 / 240, FINE = 10;       // the bat moves 6 cm in a step, so near it each step is cut in ten
 export const RELEASE = [.38, 2.12, -(COURT.pitch - COURT.crease - .35)];
@@ -154,7 +154,7 @@ export function planShot(ball, {aim = 0, loft = true, power = 1, defend = false,
   // The bat turns in the plane of two directions: where it hangs at contact, and where its face pushes.
   const drop = flat ? .16 : 0, hang = flat ? unit([Math.cos(face), -drop, Math.sin(face)]) : unit([.09, -1, 0]);
   const push = flat ? unit(add([f[0] * Math.cos(lift), Math.sin(lift) + .001, f[2] * Math.cos(lift)], hang, -dot([f[0] * Math.cos(lift), Math.sin(lift), f[2] * Math.cos(lift)], hang))) : unit(add(f, hang, -dot(f, hang)));
-  const strength = defend ? 0 : clamp(power, .72, 1) * (loft ? 1 : .62);
+  const strength = defend ? 0 : clamp(power, .72, 1) * (loft ? STRENGTH.loft : STRENGTH.ground);
   return {name, pose, shift: charge ? STRIDE_OUT : 0, defend, flat, loft: loft && !defend, aim: turn, at, t: cast.t, hang, push, tilt: flat ? 0 : lift, power: strength, spin: defend ? 1.2 : 11.5 * strength, drive: defend ? .5 : (flat ? 5.6 : 7.2) * strength, level};
 }
 

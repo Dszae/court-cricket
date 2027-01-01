@@ -31,7 +31,7 @@ export class Director {
       else { eye = V(3.7, 1.25, -3.6); look = V(lerp(-.15, p[0], away), lerp(.95, Math.max(.8, p[1]), away), lerp(-1.2, Math.max(p[2], -16), away)); fov = tall ? 52 : 36; this.focus = .8; } pace = 11;
     } else if (m.bowling) {       // the player's side is in the field: seen over the bowler's shoulder
       eye = V(2.2, 2.4, -26.2); look = V(.25, 1.0, -6); fov = tall ? 46 : 32;       // to the side of the hoop, which would hide the batter
-      if (d && (hit || d.live !== null)) { const p = d.ball.p, away = ease((d.time - (d.hitAt ?? d.live) - .06) / .7), up = team?.running ? 1 : 0; eye = V(lerp(2.2, clamp(1.2 - p[0] * .6, -4, 4.5), away), lerp(2.4, 5 + up * .6, away), lerp(-26.2, -20.9, away)); look = V(lerp(.25, p[0] * .8, away), lerp(1, clamp(p[1] * .7, .7, 4), away), lerp(-6, clamp(p[2], -16, 3), away)); fov = lerp(fov, tall ? 60 : 44, away); pace = 6; }
+      if (d && (hit || d.live !== null)) { const p = d.ball.p, away = ease((d.time - (d.hitAt ?? d.live) - .06) / .7), up = team?.running ? 1 : 0; eye = V(lerp(2.2, clamp(1.2 - p[0] * .6, 2, 4.5), away), lerp(2.4, 5 + up * .6, Math.min(1, away * 2.5)), lerp(-26.2, -20.9, away)); look = V(lerp(.25, p[0] * .8, away), lerp(1, clamp(p[1] * .7, .7, 4), away), lerp(-6, clamp(p[2], -16, 3), away)); fov = lerp(fov, tall ? 60 : 44, away); pace = 6; }       // up first and past the board on the right, never through it
     } else {
       const lift = this.high ? 1.1 : 0; eye = V(.46, 2.1 + narrow * .45 + lift, 3.7 + narrow * 1.9 + lift * .8); look = V(.04, .78, -9 + lift * 2); fov = tall ? 50 : 38;
       if (hit) {

@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import {Match, LETGO, judgeRelease} from '../src/match.js';
 import {ballShadow} from '../src/scene.js';
 import {seeded} from '../src/brain.js';
-import {mySide, rival} from '../src/cup.js';
+import {mySide, newCup, rival} from '../src/cup.js';
+import {empty, repair} from '../src/career.js';
 import {FREEZE, QUALITY, SWING} from '../src/config.js';
 import {file, json} from './help.mjs';
 
@@ -82,4 +83,22 @@ test('the sun travels to a new hour instead of jumping, and gets there', () => {
 test('sixes, fours and broken stumps each get their own camera', () => {
   const seen = new Set(), watch = {each: m => { if (m.phase === 'result') for (let i = 0; i < 12; i++) m.update(1 / 30); seen.add(m.view.scene); assert.ok([m.view.eye.x, m.view.eye.y, m.view.eye.z, m.view.camera.fov].every(Number.isFinite)); }};
   for (const [seed, late] of [[7, 0], [8, .03], [9, .4]]) play({mode: 'time', level: 'beginner'}, {seed, late, ...watch, limit: 6000}); for (const s of ['six', 'rope', 'wicket']) assert.ok(seen.has(s), `never saw ${s}, only ${[...seen]}`);
+});
+test('a match closed part way carries on from there, and a broken one is dropped', () => {
+  const options = {teams: teams(), first: 1, overs: 1, level: 'beginner', rules: 'campus'}, saves = play({mode: 'quick', ...options}).told.filter(([k]) => k === 'score').map(([, d]) => JSON.stringify({...empty(), game: {mode: 'quick', options, game: d.game}})); assert.ok(saves.length > 12);
+  for (const [n, text] of saves.entries()) {
+    const {game} = repair(text); assert.deepEqual(game, JSON.parse(text).game); if (n % 4 && n < saves.length - 1) continue; const {end, told} = play({mode: 'quick', ...game.options, game: game.game}), was = game.game.innings; assert.ok(end?.game.result); assert.deepEqual(told[0][1].game, game.game);
+    for (const [i, s] of was.entries()) assert.ok(end.game.innings[i].balls >= s.balls && end.game.innings[i].score >= s.score); assert.deepEqual(end.game.innings.slice(0, was.length - 1), was.slice(0, -1));
+  }
+  const good = JSON.parse(saves[5]), broken = f => { const s = structuredClone(good); f(s.game); return repair(JSON.stringify(s)).game; };
+  for (const f of [g => { g.game.innings = []; }, g => { g.game.innings[0].striker = 9; }, g => { g.game.teams.pop(); }, g => { g.options.level = 'god'; }, g => { delete g.options; }, g => { g.mode = 'six'; }, g => { g.mode = 'cup'; }, g => { g.game.innings[0].batters[0] = null; }]) assert.equal(broken(f), null);
+  assert.ok(repair(JSON.stringify({...good, cup: newCup(), game: {...good.game, mode: 'cup'}})).game);
+});
+test('the backboard never fills a phone screen while the player bowls', () => {
+  const b = info.court.walls.find(w => w.kind === 'board' && w.a[1] < -10), corners = [b.a, b.b].flatMap(([x, z]) => [b.bottom, b.top].map(y => [x, y, z])); let frames = 0, most = 0;
+  for (const seed of [3, 11, 24, 40]) play({mode: 'quick', teams: teams(), first: 1, overs: 1, level: 'intermediate'}, {seed, setup: m => m.size(375, 812), each: m => {
+    if (!m.bowling || m.phase !== 'ball' || !m.delivery?.hit) return; frames++; const c = m.view.camera; c.updateMatrixWorld(); const seen = corners.map(p => new THREE.Vector3(...p)); if (seen.some(v => v.clone().applyMatrix4(c.matrixWorldInverse).z > -.3)) return;       // beside or behind the camera
+    const at = seen.map(v => v.project(c)), side = k => { const all = at.map(v => Math.min(1, Math.max(-1, v[k]))); return (Math.max(...all) - Math.min(...all)) / 2; }; most = Math.max(most, side('x') * side('y'));
+  }});
+  assert.ok(frames > 200); assert.ok(most < .12, `it covers ${(most * 100).toFixed(0)}% of the screen`);
 });

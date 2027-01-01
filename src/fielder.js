@@ -6,6 +6,7 @@ export const LOOK = 1 / 80;       // looking ahead can be coarser than the game 
 export const ground = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const reachAt = y => y < 1.95 ? .85 : y < 2.45 ? .45 : -1;       // arm's length, less for a jump, nothing above that
 export const EDGE = {x0: -8.5, x1: 7.9, z0: -25, z1: 2.6};       // fences and buildings stop him
+export const LATE = .15;       // seconds after the meeting time when he stops waiting for a ball that slipped past him
 const ROOM = .7;       // he keeps this far from the batter's middle, near enough to pick up a ball at his feet
 const WAIT = 11;       // seconds after the hit when a ball nobody has picked up is dead
 
@@ -61,7 +62,7 @@ export function makeFielder(world, skill, random = Math.random) {
     if (f.mode !== 'chase' || !f.goal) return;
     const to = [d.ball.p[0], d.ball.p[2]], near = ground(f.p, to), [hip] = bodyAt(d.plan, d.moment()), man = [hip[0], hip[2]];
     // If he was too late, or going round the batter made him so, he goes after the ball itself.
-    const goal = (f.goal.spare < 0 || f.detour) && d.time > f.due ? to : f.goal.p;
+    const goal = d.time > f.due + (f.goal.spare < 0 || f.detour ? 0 : LATE) ? to : f.goal.p;
     if (d.time > ready) f.detour = walk(f, goal, to, man, skill.speed, dt) || f.detour;
     f.gap = near; const y = d.ball.p[1];
     if (d.time - d.hitAt < .12 || near > Math.min(reachAt(y), .8) || d.result) return;

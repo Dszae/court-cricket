@@ -2,7 +2,7 @@
 // Runs are what the batters complete, throws fly like any other ball, and a run out needs the stumps broken with nobody home.
 import {AIR, BALL, BETWEEN as B, COURT, ONE_HAND, RUN, STUMPS} from './config.js';
 import {bodyAt, clamp} from './physics.js';
-import {EDGE, foresee, ground, intercept, reachAt, sureness, walk} from './fielder.js';
+import {EDGE, LATE, foresee, ground, intercept, reachAt, sureness, walk} from './fielder.js';
 
 export const RUNWAY = COURT.pitch - 2 * COURT.crease;       // from crease to crease
 const WAIT = 11, ENDS = {near: [0, .8], far: [0, -COURT.pitch - .8]}, STUMP = {near: 0, far: -COURT.pitch};
@@ -73,7 +73,7 @@ export function makeTeam(world, {skill, random = Math.random, setting = 'balance
     for (const m of men) {
       m.gap = ground(m.p, spot); if (m === t.holder) { if (d.time - m.gotAt > .2) m.v = Math.max(0, m.v - 12 * dt); if (d.time - m.gotAt > .15 && t.running && !d.caught) { const to = ENDS[worst(d)]; m.face += clamp((Math.atan2(to[0] - m.p[0], to[1] - m.p[1]) - m.face + 9.4248) % 6.2832 - 3.1416, -9 * dt, 9 * dt); } continue; }
       if (d.time < m.ready || d.result?.kind === 'out') { m.v = Math.max(0, m.v - 9 * dt); continue; }
-      if (m === t.chaser) m.detour = walk(m, (m.goal.spare < 0 || m.detour) && d.time > m.due ? spot : m.goal.p, spot, man, skill.speed, dt) || m.detour;
+      if (m === t.chaser) m.detour = walk(m, d.time > m.due + (m.goal.spare < 0 || m.detour ? 0 : LATE) ? spot : m.goal.p, spot, man, skill.speed, dt) || m.detour;
       else { const post = m === t.near ? ENDS.near : m === t.far ? ENDS.far : t.chaser?.goal ? [m.p[0] + (t.chaser.goal.p[0] - m.p[0]) * .35, m.p[1] + (t.chaser.goal.p[1] - m.p[1]) * .35] : m.p; walk(m, post, spot, man, skill.speed * (m === t.near || m === t.far ? 1 : .55), dt); }
     }
     if (d.result) return;

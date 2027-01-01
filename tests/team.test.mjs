@@ -31,3 +31,6 @@ test('the computer\'s batters: better levels time it better, and a change of pac
   assert.ok(spread(LEVELS.beginner) > spread(l) && spread(l) > spread(LEVELS.expert)); assert.ok(spread(l, [27, 27, 27]) > spread(l, [20, 20, 20]) * 1.15); const r = seeded(8), b = many(4000, () => bell(r)); assert.ok(Math.abs(Math.sqrt(b.reduce((a, v) => a + v * v, 0) / 4000) - 1) < .06);
 });
 test('the computer picks legal bowlers and keeps enough overs for the end', () => { for (let k = 0; k < 20; k++) { const m = playMatch(LEVELS.intermediate, seeded(k + 70), {overs: 5, setting: Object.keys(FIELDS)[k % 3]}); for (const s of m.innings) for (const b of s.bowlers) assert.ok(b.balls <= s.quota * 6); } const {mix} = chooseBall('leg', LEVELS.beginner); assert.ok(mix.legbreak && !mix.googly); });
+test('a ball that slips past a fielder is chased, not watched until the time runs out', () => {
+  let balls = 0; for (let i = 0; i < 24; i++) playMatch(LEVELS[['beginner', 'intermediate', 'expert'][i % 3]], seeded(i * 31 + 5), {overs: 3, each: d => { balls++; assert.ok(d.time - (d.live ?? d.time) < 9, `live for ${d.time - d.live} s, ball at ${d.ball.p}`); }}); assert.ok(balls > 500);
+});

@@ -8,8 +8,8 @@ import {ball, deg, many, plain, random, real} from './help.mjs';
 
 test('a hit over the Library or H Block is out, one towards them is not', () => {
   for (const [sign, name] of [[-1, 'Over the Library'], [1, 'Over H Block']]) {
-    const all = many(500, (_, i) => ball((random() - .5) * .06, {aim: sign * (i % 2 ? .3 + random() * .5 : .5 + random() * .25), loft: i % 2 ? random() > .2 : true}, {world: real, level: 'expert'})), over = all.filter(d => d.result.how === 'side'), wide = all.filter(d => Math.abs(d.ball.p[0]) > COURT.side && !d.hit?.edged && d.result.how !== 'side');
-    assert.ok(over.length > 5, `${over.length} over`); for (const d of over) { assert.equal(d.result.kind, 'out'); assert.equal(d.result.why, name); assert.ok(d.ball.p[1] > 7.5 && !d.landed && !d.touched); }
+    const all = many(500, (_, i) => ball((random() - .5) * .06, {aim: sign * (i % 2 ? .3 + random() * .5 : .5 + random() * .25), loft: i % 2 ? random() > .2 : true}, {world: real, level: 'expert'})), over = [[17, 17, -7], [15, 19, -9], [19, 18, -10]].map(([x, y, z]) => { const d = makeDelivery(real, bowl(() => .5)); Object.assign(d, {hit: {edged: false}, hitAt: 0}); Object.assign(d.ball, {p: [0, 1, -1.5], v: [sign * x, y, z], spin: [0, 0, 0], swing: 0}); for (let i = 0; !d.result && i < 5000; i++) d.step(STEP); return d; }), wide = all.filter(d => Math.abs(d.ball.p[0]) > COURT.side && !d.hit?.edged && d.result.how !== 'side');
+    for (const d of over) { assert.equal(d.result.kind, 'out'); assert.equal(d.result.why, name); assert.ok(d.ball.p[1] > 7.5 && !d.landed && !d.touched); }
     assert.ok(wide.length > 100, `${wide.length} wide`); for (const d of wide) assert.ok(d.result.kind !== 'out' || d.caught, d.result.why);
   }
 });

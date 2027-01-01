@@ -5,7 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Bar, C, Enter, Fact, Go, H, Line, Page, Pick, Press, T} from './parts';
 import {Scorecard} from './scorecard';
 import {MODES} from '../scoring';
-import {RULES, overs, rate} from '../rules';
+import {RULES, current, overs, rate} from '../rules';
 import {DEPARTMENTS, mySide, newCup, nextGame, rival, side, table} from '../cup';
 import {ACHIEVEMENTS, BATS, BOARDS, KITS, SKINS, board, cleanName, empty, strike, summary} from '../career';
 import {TIMES} from '../light';
@@ -13,14 +13,17 @@ import {LEVELS} from '../config';
 
 const levels = Object.entries(LEVELS).map(([k, l]) => [k, l.name]), hex = c => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c, lights = [['moving', 'Moving'], ...Object.entries(TIMES).map(([k, [name]]) => [k, name])];
 const about = {beginner: 'Slower bowling, mostly full and good length, and plenty of help with timing.', intermediate: 'Swing, spin and yorkers join in, and the fielders are sharper.', expert: 'Faster and more accurate, every kind of ball, no help with timing, and safe hands in the field.'}, OVERS = [1, 2, 5, 10].map(n => [n, String(n)]);
+// The browser has no Alert, so it asks in its own box.
+const confirm = (title, text, no, yes, act) => Platform.OS === 'web' ? window.confirm(`${title}\n\n${text}`) && act() : Alert.alert(title, text, [{text: no, style: 'cancel'}, {text: yes, style: 'destructive', onPress: act}]);
 export const share = row => Share.share({message: summary(row)}).catch(() => {});
 
-export function Menu({save, go}) {
-  const inset = useSafeAreaInsets(), best = save.career.highest, cup = save.cup && save.cup.champion === null, note = {cup: cup ? 'Carry on' : 'Four departments', match: 'Chase a target', six: best ? `Best ${best}` : 'Six balls, one six', time: 'Two minutes', practice: 'Pick the delivery', custom: 'Your own rules'};
+export function Menu({save, go, onResume}) {
+  const inset = useSafeAreaInsets(), best = save.career.highest, cup = save.cup && save.cup.champion === null, left = save.game && current(save.game.game), note = {cup: cup ? 'Carry on' : 'Four departments', match: 'Chase a target', six: best ? `Best ${best}` : 'Six balls, one six', time: 'Two minutes', practice: 'Pick the delivery', custom: 'Your own rules'};
   return <View style={[StyleSheet.absoluteFill, s.menu, {paddingTop: inset.top + 22, paddingBottom: inset.bottom + 18}]} pointerEvents="box-none">
     <Enter from={-14}><T size={68} weight={800} style={s.title} accessibilityRole="header">{'Court\nCricket'}</T><View style={s.painted} /><T size={18} weight={600} style={s.shade}>Basketball court, Thapathali Campus</T><T size={16} weight={600} style={s.shade} href="/about">Made by Dipesh Sapkota</T></Enter>
     <Enter style={s.sheet} delay={60}>
-      <Press label={MODES.quick.name} onPress={() => go('quick')} style={[s.mode, s.first]}><T size={30} weight={700} color={C.ink}>Quick Match</T><T size={17} color="#3a3110">Five a side. Bat and bowl.</T></Press>
+      <View style={{flexDirection: 'row'}}>{left && <Press label={`Carry on with your ${MODES[save.game.mode].name}`} onPress={onResume} style={[s.mode, s.first, s.carry]}><T size={25} weight={700} color={C.ink}>Carry on</T><T size={16} color="#3a3110" numberOfLines={1}>{`${left.side} ${left.score}-${left.wickets}`}</T></Press>}
+        <Press label={MODES.quick.name} onPress={() => go('quick')} style={[s.mode, s.first, {flex: 1}, left && s.beside]}><T size={left ? 21 : 30} weight={700} color={left ? C.chalk : C.ink}>Quick Match</T><T size={left ? 16 : 17} color={left ? C.dim : '#3a3110'} numberOfLines={1}>{left ? 'Start a new one' : 'Five a side. Bat and bowl.'}</T></Press></View>
       <View style={s.grid}>{Object.entries(note).map(([k, text]) => <Press key={k} label={MODES[k].name} onPress={() => go(k)} style={s.tile}><T size={21} weight={700} numberOfLines={1}>{MODES[k].name}</T><T size={16} color={C.dim} numberOfLines={1}>{text}</T></Press>)}</View>
       <View style={s.small}>{[['player', 'Player'], ['stats', 'Records'], ['awards', 'Awards'], ['settings', 'Settings']].map(([k, name]) => <Press key={k} onPress={() => go(k)} style={s.link}><T size={18} weight={600}>{name}</T></Press>)}</View>
     </Enter></View>;
@@ -47,8 +50,8 @@ export function Setup({mode, save, set, onBack, onStart}) {
     <How title="How to bat" list={solo ? BATTING : [...BATTING, ...RUNNING]} />{!solo && mode !== 'match' && <How title="How to bowl" list={BOWLING} />}</>}</Page>;
 }
 
-export function Cup({save, set, keep, onBack, onStart}) {
-  const {level, overs: count} = save.settings, cup = save.cup, [toss, setToss] = useState(false), next = cup && nextGame(cup), them = next && cup.teams[next.against];
+export function Cup({save, set, keep, onBack, onStart, onResume}) {
+  const {level, overs: count} = save.settings, cup = save.cup, [toss, setToss] = useState(false), next = cup && nextGame(cup), them = next && cup.teams[next.against], left = save.game?.mode === 'cup', drop = () => keep({cup: null, game: left ? null : save.game});
   if (!cup) return <Page title="Tournament" onBack={onBack}><T size={19} color={C.dim}>{MODES.cup.about}</T><H>Difficulty</H><Pick label="Difficulty" options={levels} value={level} onChange={v => set({level: v})} /><T size={17} color={C.dim} style={{marginTop: 10}}>{about[level]}</T><H>Overs a side</H><Pick label="Overs" options={OVERS} value={count} onChange={v => set({overs: v})} /><Go title="Start the tournament" onPress={() => keep({cup: newCup({level, overs: count})})} style={{marginTop: 26}} /></Page>;
   if (toss) return <Page title={next.final ? 'Final' : `Round ${next.round + 1}`} onBack={() => setToss(false)}><Toss them={them} done={first => onStart({teams: [mySide(save.name, save.kit), side(DEPARTMENTS.find(d => d.name === them))], first, overs: cup.overs, level: cup.level})} /></Page>;
   const cells = r => [r.played, r.won, r.points, (r.net >= 0 ? '+' : '') + r.net.toFixed(1)];
@@ -56,8 +59,8 @@ export function Cup({save, set, keep, onBack, onStart}) {
     {cup.champion !== null && <View style={s.earned}><T size={26} weight={800} color={C.ink}>{cup.champion ? `${cup.teams[cup.champion]} won the tournament` : 'You won the tournament'}</T></View>}
     <H>Table</H><View style={s.table}><T size={16} color={C.dim} style={{flex: 1}}>Side</T>{['P', 'W', 'Pts', 'NRR'].map(h => <T key={h} size={16} color={C.dim} style={s.cell}>{h}</T>)}</View>{table(cup).map((r, i) => <View key={r.i} style={s.table}><T size={20} weight={r.i ? 500 : 700} color={r.i ? C.chalk : C.line} style={{flex: 1}}>{`${i + 1}  ${r.name}`}</T>{cells(r).map((v, k) => <T key={k} size={18} weight={k === 2 ? 700 : 500} style={s.cell}>{v}</T>)}</View>)}
     {!!cup.played.length && <><H>Results</H>{cup.played.map((g, i) => <View key={i} style={s.row}><T size={18} style={{flex: 1}}>{`${cup.teams[g.teams[0]]} ${g.runs[0]}, ${cup.teams[g.teams[1]]} ${g.runs[1]}`}</T><T size={16} color={C.dim}>{g.final ? 'Final' : g.winner === null ? 'Tied' : `${cup.teams[g.winner]} won`}</T></View>)}</>}
-    {next ? <Go title={next.final ? `Final against ${them}` : `Round ${next.round + 1} against ${them}`} onPress={() => setToss(true)} style={{marginTop: 24}} /> : <Go title="New tournament" onPress={() => keep({cup: null})} style={{marginTop: 24}} />}
-    {next && <Press onPress={() => keep({cup: null})} style={{minHeight: 54, justifyContent: 'center'}}><T size={18} weight={600} color="#ff8d73">Give up this tournament</T></Press>}</Page>;
+    {next ? <Go title={left ? `Carry on against ${them}` : next.final ? `Final against ${them}` : `Round ${next.round + 1} against ${them}`} onPress={left ? onResume : () => setToss(true)} style={{marginTop: 24}} /> : <Go title="New tournament" onPress={drop} style={{marginTop: 24}} />}
+    {next && <Press onPress={() => confirm('Give up this tournament?', 'The table and results will be deleted. This can\'t be undone.', 'Keep playing', 'Give up', drop)} style={{minHeight: 54, justifyContent: 'center'}}><T size={18} weight={600} color="#ff8d73">Give up this tournament</T></Press>}</Page>;
 }
 
 export function Stats({save, onBack}) {
@@ -84,7 +87,7 @@ export function Player({save, onBack, wear}) {
 
 export function Settings({save, set, reset, onBack, speed}) {
   const v = save.settings, steps = [[0, 'Off'], [.2, '1'], [.4, '2'], [.65, '3'], [.9, '4']], yes = [[true, 'On'], [false, 'Off']], row = (name, key, options, note, wrap) => <Line key={key}><T size={20} weight={600} style={{marginBottom: 8}}>{name}</T><Pick label={name} wrap={wrap} options={options} value={v[key]} onChange={x => set({[key]: x})} />{!!note && <T size={16} color={C.dim} style={{marginTop: 6}}>{note}</T>}</Line>;
-  const ask = () => Platform.OS === 'web' ? reset(empty()) : Alert.alert('Erase all progress?', 'Your statistics, achievements and unlocked kit will be deleted from this phone. This can\'t be undone.', [{text: 'Keep it', style: 'cancel'}, {text: 'Erase', style: 'destructive', onPress: () => reset(empty())}]);
+  const ask = () => confirm('Erase all progress?', 'Your statistics, achievements, unlocked kit and any match in progress will be deleted from this device. This can\'t be undone.', 'Keep it', 'Erase', () => reset(empty()));
   return <Page title="Settings" onBack={onBack}>{row('Music', 'music', steps)}{row('Sound effects', 'sound', steps)}{row('Graphics', 'quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'Choose Low if the game feels slow. Auto starts at Medium and drops to Low by itself on slower phones. High and Ultra are for strong phones.')}{row('Difficulty', 'level', levels)}{row('Batting camera', 'camera', [['close', 'Close'], ['high', 'High']])}{row('Slow-motion replays', 'replays', yes)}{row('Camera shake', 'shake', yes)}{row('Vibration', 'haptics', yes)}{row('Time of day', 'light', lights, 'Moving starts in the afternoon and gets later with every ball.', true)}{row('Commentary', 'commentary', yes, 'Spoken by your phone\'s own voice.')}{row('Running between the wickets', 'running', [['auto', 'Batters decide'], ['manual', 'I call']])}{row('Show frame rate', 'fps', yes, speed && v.fps ? `${speed.fps.toFixed(0)} frames a second, ${speed.work.toFixed(1)} ms of work in each` : '')}
     <Press onPress={ask} style={{minHeight: 54, justifyContent: 'center', marginTop: 12}}><T size={19} weight={600} color="#ff8d73">Erase all progress</T></Press></Page>;
 }
@@ -109,7 +112,7 @@ export function Card({innings: i, game, mode, earned, best, row, champion, onAga
 
 const s = StyleSheet.create({
   menu: {justifyContent: 'space-between', paddingHorizontal: 20}, title: {lineHeight: 60, letterSpacing: -.5, textShadowColor: '#0009', textShadowRadius: 12, textShadowOffset: {width: 0, height: 2}}, painted: {width: 92, height: 6, backgroundColor: C.line, marginTop: 6, marginBottom: 10}, shade: {textShadowColor: '#000c', textShadowRadius: 8, textShadowOffset: {width: 0, height: 1}},
-  sheet: {width: '100%', maxWidth: 460}, mode: {backgroundColor: C.glass, paddingHorizontal: 18, paddingVertical: 11, minHeight: 72, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'}, first: {backgroundColor: C.line, borderTopLeftRadius: 6, borderTopRightRadius: 6, minHeight: 84}, small: {flexDirection: 'row', flexWrap: 'wrap', backgroundColor: C.glass, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'}, link: {width: '25%', minHeight: 50, justifyContent: 'center', alignItems: 'center'}, grid: {flexDirection: 'row', flexWrap: 'wrap', backgroundColor: C.glass}, tile: {width: '50%', minHeight: 62, justifyContent: 'center', paddingHorizontal: 18, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'},
+  sheet: {width: '100%', maxWidth: 460}, mode: {backgroundColor: C.glass, paddingHorizontal: 18, paddingVertical: 11, minHeight: 72, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'}, first: {backgroundColor: C.line, borderTopLeftRadius: 6, borderTopRightRadius: 6, minHeight: 84}, carry: {flex: 1, borderTopRightRadius: 0}, beside: {backgroundColor: C.glass, borderTopLeftRadius: 0}, small: {flexDirection: 'row', flexWrap: 'wrap', backgroundColor: C.glass, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'}, link: {width: '25%', minHeight: 50, justifyContent: 'center', alignItems: 'center'}, grid: {flexDirection: 'row', flexWrap: 'wrap', backgroundColor: C.glass}, tile: {width: '50%', minHeight: 62, justifyContent: 'center', paddingHorizontal: 18, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e633'},
   input: {minHeight: 50, borderRadius: 4, backgroundColor: C.faint, color: C.chalk, fontFamily: 'BarlowCondensed_600SemiBold', fontSize: 22, paddingHorizontal: 14}, skin: {width: 58, height: 46, borderRadius: 6, borderWidth: 2, borderColor: 'transparent', padding: 3},
   how: {flexDirection: 'row', paddingVertical: 5}, row: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#f5f1e630'}, between: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   item: {flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: 6, borderWidth: 2, borderColor: 'transparent', backgroundColor: C.faint, marginBottom: 8}, swatch: {width: 74, height: 46, borderRadius: 3, overflow: 'hidden', flexDirection: 'row'},
