@@ -40,7 +40,9 @@ This reads the Campus Passport model and takes about three minutes. The houses b
 - `court.bin`: 32 bytes a corner. Position, picture place, normal, colour with sky light, and the place in `court-sky.jpg`.
 - `court-sky.jpg`: how much sky each spot on a wall can see.
 
-The sky and the leaves come from Poly Haven: `python tools/pack_nature.py <sky.hdr> <folder with island_tree_02 as tree.gltf>`. `export_court.py` doesn't touch them.
+The sky and the leaves come from Poly Haven: `python tools/pack_nature.py <sky.hdr> <folder with island_tree_02 as tree.gltf>`. `export_court.py` overwrites `leaf.png`, so run this after it.
+
+`export_court.py` leaves the four trees with round crowns. Run `python tools/grow_trees.py` after it to grow their branches and twigs. It marks `court.json`, so a second run does nothing.
 
 ## Ball, bat and stumps
 

@@ -328,7 +328,7 @@ export class Court {
     // Each part goes to the graphics chip once, in a list of its own. The file as it is would be sent whole for every kind of number in it.
     const part = (name, Kind, from, n, scaled) => { const all = new Kind(buffer, 0, start / Kind.BYTES_PER_ELEMENT), step = W / Kind.BYTES_PER_ELEMENT, out = new Kind(many * n); for (let i = 0; i < many; i++) for (let k = 0; k < n; k++) out[i * n + k] = all[i * step + from + k]; g.setAttribute(name, new THREE.BufferAttribute(out, n, scaled)); };
     markHoops(floats, bytes, W, info); part('position', Float32Array, 0, 3); part('uv', Float32Array, 3, 2); part('normal', Int8Array, 20, 3, true); part('hoop', Uint8Array, 23, 1, true); part('paint', Uint8Array, 24, 4, true); glaze(floats, W / 4, new Uint32Array(buffer, start, info.indices), info.parts, g.attributes.paint.array); part('room', Uint16Array, 14, 2, true); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
-    U.cloud.value = maps.cloud; U.heaven.value = maps.heaven; U.floorSky.value = maps.floorSky; U.courtAt.value.set(info.near[0], info.near[2], 1 / (info.near[1] - info.near[0]), 1 / (info.near[3] - info.near[2])); this.back = []; this.glass = []; ruffle(g, info.parts);
+    U.cloud.value = maps.cloud; U.heaven.value = maps.heaven; U.floorSky.value = maps.floorSky; U.courtAt.value.set(info.near[0], info.near[2], 1 / (info.near[1] - info.near[0]), 1 / (info.near[3] - info.near[2])); this.back = []; this.glass = [];
     const materials = info.parts.map((p, i) => { if (p.kind === 'leaf') p = {...p, count: Math.floor(p.count / 6 * quality.leaves) * 6}; g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -20), 120); const all = still(new THREE.Mesh(g, materials)); all.receiveShadow = !!quality.soft; scene.add(all);
     const floor = slab(info.near, .002, campus('plain', maps, quality, {floor: maps.floor, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps, quality, {floor: maps.ground, open: maps.groundSky, rough: .95})));
@@ -374,14 +374,6 @@ export class Court {
     const old = this.env; this.env = (this.baker ??= new THREE.PMREMGenerator(renderer)).fromScene(this.dome, 0, .1, 200); if (this.reflect) this.scene.environment = this.env.texture; for (const m of this.glass) m.envMap = this.env.texture; old?.dispose();
   }
   dispose() { this.depth.dispose(); this.env?.dispose(); this.baker?.dispose(); }
-}
-// The crowns in the model are smooth lumps. This pushes the twigs on them in and out in clumps and makes each one larger, so a crown gets a ragged edge with gaps in it.
-function ruffle(g, parts) {
-  const P = g.attributes.position.array, I = g.index.array, lump = (x, y, z) => Math.sin(x * 2.3 + 1.7 * Math.sin(y * 1.9)) * Math.sin(y * 2.7 + 1.3 * Math.sin(z * 2.1)) * Math.sin(z * 2.5 + 1.1 * Math.sin(x * 1.7)), N = g.attributes.normal.array;
-  for (const {kind, start, count} of parts) if (kind === 'leaf') for (let t = start; t < start + count; t += 6) {
-    const four = [I[t], I[t + 1], I[t + 2], I[t + 5]], mid = [0, 1, 2].map(k => four.reduce((s, v) => s + P[v * 3 + k], 0) / 4), wide = Math.hypot(...[0, 1, 2].map(k => P[four[0] * 3 + k] - mid[k])), push = Math.min(1, wide * 2.4) * (.5 * lump(...mid) + .22 * lump(...mid.map(v => v * 2.7)) - .04);
-    for (const v of four) for (let k = 0; k < 3; k++) P[v * 3 + k] = mid[k] + N[four[0] * 3 + k] / 127 * push + (P[v * 3 + k] - mid[k]) * (wide > .3 ? 1.45 : 1.1);
-  }
 }
 // Gives every window pane three random numbers in place of its paint. Corners in the same place belong to the same pane.
 function glaze(P, F, index, parts, paint) {
