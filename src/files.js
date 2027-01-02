@@ -10,7 +10,7 @@ const list = {
 const pictures = {
   plaster: require('../assets/court/plaster.jpg'), brick: require('../assets/court/brick.jpg'), concrete: require('../assets/court/concrete.jpg'), grass: require('../assets/court/grass.jpg'), stone: require('../assets/court/stone.jpg'), mat: require('../assets/court/mat.jpg'),
   plasterRelief: require('../assets/court/plaster-relief.jpg'), brickRelief: require('../assets/court/brick-relief.jpg'), concreteRelief: require('../assets/court/concrete-relief.jpg'), grassRelief: require('../assets/court/grass-relief.jpg'), stoneRelief: require('../assets/court/stone-relief.jpg'), matRelief: require('../assets/court/mat-relief.jpg'),
-  floor: require('../assets/court/floor.jpg'), floorSky: require('../assets/court/floor-sky.jpg'), ground: require('../assets/court/ground.jpg'), groundSky: require('../assets/court/ground-sky.jpg'), courtSky: require('../assets/court/court-sky.jpg'), cloud: require('../assets/court/cloud.jpg'), leaf: require('../assets/court/leaf.png'),
+  floor: require('../assets/court/floor.jpg'), floorSky: require('../assets/court/floor-sky.jpg'), ground: require('../assets/court/ground.jpg'), groundSky: require('../assets/court/ground-sky.jpg'), courtSky: require('../assets/court/court-sky.jpg'), cloud: require('../assets/court/cloud.jpg'), leaf: require('../assets/court/leaf.png'), heaven: require('../assets/court/heaven.jpg'),
   batter: require('../assets/players/batter-skin.jpg'), bowler: require('../assets/players/bowler-skin.jpg'), umpire: require('../assets/players/umpire-skin.jpg'), batterRelief: require('../assets/players/batter-relief.jpg'), bowlerRelief: require('../assets/players/bowler-relief.jpg'), umpireRelief: require('../assets/players/umpire-relief.jpg'),
   ball: require('../assets/gear/ball.jpg'), ballRelief: require('../assets/gear/ball-relief.jpg'), willow: require('../assets/gear/willow.jpg'), sticker: require('../assets/gear/sticker.jpg'),
 };
@@ -30,7 +30,7 @@ async function bytes(source) {
   return data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer;
 }
 
-const DETAIL = [...['plaster', 'brick', 'concrete', 'grass', 'stone', 'mat'].flatMap(k => [k, k + 'Relief']), 'batterRelief', 'bowlerRelief', 'umpireRelief', 'ballRelief', 'sticker', 'floorSky', 'groundSky', 'courtSky', 'cloud'];       // slopes and shares, not colours, so they are plain numbers
+const DETAIL = [...['plaster', 'brick', 'concrete', 'grass', 'stone', 'mat'].flatMap(k => [k, k + 'Relief']), 'batterRelief', 'bowlerRelief', 'umpireRelief', 'ballRelief', 'sticker', 'floorSky', 'groundSky', 'courtSky', 'cloud', 'heaven'];       // slopes and shares, not colours, so they are plain numbers
 async function picture(source, name) {
   const asset = await local(source), t = new THREE.Texture();
   if (Platform.OS === 'web') {

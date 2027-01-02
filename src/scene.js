@@ -15,7 +15,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 const color = v => new THREE.Color(v[0], v[1], v[2]);
 
 // One set of values for everything that is lit.
-const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, soften: {value: 1.1}, cloud: {value: null}, floorSky: {value: null}, courtAt: {value: new THREE.Vector4()}};
+const U = {sun: {value: new THREE.Vector3(0, 1, 0)}, sunColor: {value: new THREE.Color()}, skyColor: {value: new THREE.Color()}, bounce: {value: new THREE.Color()}, zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, glow: {value: 0}, time: {value: 0}, sunMatrix: {value: new THREE.Matrix4()}, sunDepth: {value: null}, sunSize: {value: 2048}, soften: {value: 1.1}, cloud: {value: null}, heaven: {value: null}, floorSky: {value: null}, courtAt: {value: new THREE.Vector4()}};
 const SHADOW = `
 uniform mat4 sunMatrix; uniform sampler2D sunDepth; uniform float sunSize, soften;
 float under(vec2 at, float d) { return step(d, dot(texture2D(sunDepth, at).rgb, vec3(1., 1. / 255., 1. / 65025.))); }
@@ -30,7 +30,14 @@ float sunlit(vec3 p, vec3 n) {
 }`;
 const SKY = `
 uniform vec3 sun, sunColor, zenith, horizon; uniform float glow;
-vec3 heaven(vec3 d) { float up = max(d.y, 0.), near = max(dot(d, sun), 0.); vec3 c = mix(horizon, zenith, pow(up, .42)); return c + sunColor * (.10 * pow(near, 6.) + .22 * pow(near, 48.)) * (.35 + glow); }`;
+vec3 clear(vec3 d) { float up = max(d.y, 0.), near = max(dot(d, sun), 0.); vec3 c = mix(horizon, zenith, pow(up, .42)); return c + sunColor * (.10 * pow(near, 6.) + .22 * pow(near, 48.)) * (.35 + glow); }
+// A photographed sky (tools/pack_nature.py), turned so that its sun stands where ours does. When the sun is low the photo only says where the clouds are, and they take the hour's own light.
+uniform sampler2D heaven; uniform vec3 skyColor;
+vec3 photo(vec3 d) {
+  vec3 p = textureLod(heaven, vec2(.5 + (atan(d.x, -d.z) - atan(sun.x, -sun.z)) / 6.2831853, 1. - asin(clamp(d.y, .004, .996)) / 1.5707963), 0.).rgb; p *= p * 2.; if (glow < .01) return p * 1.35;
+  float light = dot(p, vec3(.2126, .7152, .0722)), near = max(dot(d, sun), 0.); vec3 cloudy = (skyColor * .5 + horizon * .35 + sunColor * (.16 + .5 * pow(near, 5.))) * (.35 + .75 * min(light, 1.2));
+  return mix(p * 1.35, mix(clear(d), cloudy, smoothstep(.5, .86, p.r / max(p.b, .01)) * smoothstep(.0, .1, d.y)), smoothstep(0., .6, glow));
+}`;
 
 // The hemisphere light already fills the shade, so the environment map only adds reflections. That also saves a lookup.
 const MIRROR = `
@@ -67,15 +74,15 @@ export function lit(m, {gloss = 0, model = null, packed = false, soft = false, f
       float kind = vGloss * 255.; bool isSkin = kind > .5 && kind < 1.5; vec4 cut = texture2D(relief, vMapUv);
       if (kind > 1.5 && kind < 2.5) { diffuseColor.a = smoothstep(.22, .62, cut.b); if (diffuseColor.a < .3) discard; }
       diffuseColor.rgb *= vColor.rgb * vColor.rgb;       // kit colours are stored the way screens show them
-      if (kind < .5) { float ink = clamp((1. - cut.b) * 2.55, 0., 1.), light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(diffuseColor.rgb, light > .35 ? vec3(.01, .03, .09) : vec3(.8), ink); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .72) * .93 + .014; }       // the number. Dyed polyester is never as pure as a colour on a screen, nor as black
-      if (isSkin) { float light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .86); }
+      if (kind < .5) { float ink = clamp((.96 - cut.b) * 2.9, 0., 1.), light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(diffuseColor.rgb, light > .35 ? vec3(.01, .03, .09) : vec3(.8), ink); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .72) * .93 + .014; }       // the number. Dyed polyester is never as pure as a colour on a screen, nor as black
+      float hairy = isSkin ? smoothstep(.1, .8, 1. - cut.b) : 0.; if (isSkin) { float light = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = mix(vec3(light), diffuseColor.rgb, .9); }
       if (kind < .5 || kind > 3.5) {       // worn for an afternoon: uneven cloth, dust from the knees down, scuffs on pads and shoes
         vec2 on = vec2(vRest.x + vRest.z * .7, vRest.y); float patchy = texture2D(cloud, on * 1.1).r, fine = texture2D(cloud, on.yx * 4.3).r; diffuseColor.rgb *= kind < .5 ? .8 + .26 * patchy + .14 * fine : .97 + .06 * fine;
         float dust = smoothstep(.62, .08, vRest.y) * smoothstep(.3, .75, patchy * .5 + fine * .5) * .32 + (kind > 15. ? .1 * smoothstep(.5, .85, fine) : 0.); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.3, .25, .18), dust);
       }
       diffuseColor.rgb *= 1. + .5 * glow * exp(-14. * dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)));       // dark cloth is lifted when the sun is low, or navy turns black`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${ROUGH};`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (kind < .5) material.specularColor *= .3;       // cloth scatters light, it does not mirror it')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${ROUGH}; if (isSkin) roughnessFactor = mix(.56, .86, hairy);`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (kind < .5 || hairy > .5) material.specularColor *= .3;       // cloth scatters light, it does not mirror it')
       .replace('#include <normal_fragment_maps>', BUMP);
     if (m.isMeshStandardMaterial) f = f.replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${AROUND}`).replace('getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'around( hemisphereLights[ i ], geometryNormal )');
     s.fragmentShader = `${soft ? '#define SOFT\n' : ''}${model ? 'varying vec3 vRest; uniform sampler2D cloud;\n' : ''}varying vec3 vSpot; varying float vGloss; uniform vec3 sunColor; uniform float glow; uniform sampler2D relief;\n${SHADOW}\n` + f.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat inSun = sunlit(vSpot, vec3(0., .3, 0.));').replace('#include <opaque_fragment>', `
@@ -112,12 +119,12 @@ export const GRAIN = surface(64, (u, v) => .55 + .25 * wave(5 * u + .12 * wave(v
 
 // The campus. Walls carry photo-scanned surfaces (tools/pack_scans.py), which only vary the paint underneath.
 // look: rough, bump, mean (the scan's average roughness), tile (scans for each unit of the model's own mapping), keep (how much of the scan shows), sway (moves in the wind), card (a leaf), glass, floor (the flat pictures).
-const LOOK = {plain: {rough: .72, scan: 'plaster', bump: .5, mean: .91, tile: 1.6, keep: .5}, plaster: {rough: .9, bump: 1, mean: .91, tile: .64}, brick: {rough: .85, bump: 1.3, mean: .8, tile: .36, dye: [.3, .105, .062]}, concrete: {rough: .85, bump: 1.2, mean: .52, tile: .82, keep: .5}, grass: {rough: .95, bump: 1, mean: .69, tile: .6, dim: .6}, stone: {rough: .88, bump: 1.3, mean: .83, tile: .82}, glass: {rough: .06, glass: true}, foliage: {rough: .8, sway: true, dim: .55}, leaf: {rough: .7, sway: true, card: true}};
+const LOOK = {plain: {rough: .72, scan: 'plaster', bump: .5, mean: .91, tile: 1.6, keep: .5}, plaster: {rough: .9, bump: 1, mean: .91, tile: .64}, brick: {rough: .85, bump: 1.3, mean: .8, tile: .36, dye: [.235, .1, .066]}, concrete: {rough: .85, bump: 1.2, mean: .52, tile: .82, keep: .5}, grass: {rough: .95, bump: 1, mean: .69, tile: .6, dim: .6}, stone: {rough: .88, bump: 1.3, mean: .83, tile: .82}, glass: {rough: .06, glass: true}, foliage: {rough: .9, sway: true, dim: .14}, leaf: {rough: .7, sway: true, card: true}};
 function campus(kind, maps, quality, extra = {}) {
   const l = {...LOOK[kind], ...extra}, map = l.floor || maps[l.scan || kind], relief = maps[(l.scan || kind) + 'Relief'], m = new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: l.rough}), flags = {MAP: map, BUMP: quality.relief && l.bump && !l.floor, SWAY: l.sway, CARD: l.card, GLASS: l.glass, FLOOR: l.floor, NEAR: l.near, HOOPS: kind === 'plain' && !l.floor, SOFT: quality.soft, RICH: quality.relief};
   for (const k in flags) if (flags[k]) m.defines[k] = '';
-  if (l.glass) m.envMapIntensity = 2.4;
-  const own = {map2: {value: map || null}, open: {value: l.open || maps.courtSky}, cloud: U.cloud, relief: {value: relief || null}};
+  if (l.glass) m.envMapIntensity = 0;       // panes mirror the sky and the street by themselves, below
+  const own = {map2: {value: map || null}, open: {value: l.open || maps.courtSky}, cloud: U.cloud, heaven: U.heaven, skyColor: U.skyColor, zenith: U.zenith, stone: {value: maps.stone}, stoneRelief: {value: maps.stoneRelief}, relief: {value: relief || null}};
   if (l.floor) for (const k of ['concrete', 'mat', 'grass']) { own[k] = {value: maps[k]}; own[k + 'Relief'] = {value: maps[k + 'Relief']}; }
   m.customProgramCacheKey = () => 'campus' + kind;
   m.onBeforeCompile = s => {
@@ -129,9 +136,12 @@ function campus(kind, maps, quality, extra = {}) {
     #ifdef HOOPS
     attribute float hoop; varying float vHoop;
     #endif
-    uniform float time; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
+    uniform float time; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt; varying float vOne;
     ` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vAt = uv; vNormal2 = normal;
+      #ifdef CARD
+      float one = fract(sin(dot(floor(paint.rgb * 255. + .5) + floor(normal * 127. + .5), vec3(12.99, 78.23, 37.72))) * 437.58); vAt = (uv * .99 + .005 + vec2(floor(one * 2.), floor(fract(one * 7.) * 2.))) * .5; vOne = one;       // one of the four twigs
+      #endif
       #ifdef FLOOR
       vPaint = vec4(1.);
       #else
@@ -154,18 +164,24 @@ function campus(kind, maps, quality, extra = {}) {
     #ifndef FLOOR
     varying vec2 vRoom;
     #endif
-    uniform sampler2D map2, open, relief, cloud; uniform vec3 sun, sunColor, horizon; uniform float glow; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt;
+    uniform sampler2D map2, open, relief, cloud; varying vec3 vSpot, vNormal2; varying vec4 vPaint; varying vec2 vAt; varying float vOne;
+    ${SKY}
+    #ifdef HOOPS
+    uniform sampler2D stone;
+    #endif
     vec3 scan(vec3 t) { t *= 2.; return t * t; }
     #ifdef FLOOR
     uniform sampler2D concrete, concreteRelief, mat, matRelief, grass, grassRelief;
     #endif
     ${SHADOW}\n` + s.fragmentShader.replace('#include <color_fragment>', `
+      vec3 mirrored = vec3(0.);
       vec3 n = normalize(vNormal2), albedo = pow(vPaint.rgb, vec3(2.2)); float up = vPaint.a, rough = roughness, metal = metalness;
       #if !defined(FLOOR) && !defined(SWAY)
       up *= texture2D(open, vRoom).r;       // the corners' own value is 1 wherever the picture knows better
       #endif
       #ifdef CARD
-      vec4 leaf = texture2D(map2, vAt); if (leaf.a < .45) discard; albedo *= leaf.r * 2.1;
+      vec4 leaf = texture2D(map2, vAt); vec2 fine = fwidth(vAt) * 1024.; if (leaf.a * (1. + .35 * max(0., log2(max(fine.x, fine.y)))) < .45) discard;       // far off the small copies of the picture thin out, and the crown would go bald
+      albedo = mix(albedo, vec3(.085, .125, .035), .6) * (.7 + .6 * vOne) * leaf.rgb * 1.25;
       #elif defined(FLOOR)
       albedo = texture2D(map2, vAt).rgb; up = texture2D(open, vAt).r;
       #elif defined(MAP)
@@ -182,6 +198,14 @@ function campus(kind, maps, quality, extra = {}) {
       #endif
       #endif
       albedo *= ${(l.dim || 1).toFixed(2)};
+      #if !defined(FLOOR) && !defined(SWAY) && !defined(GLASS)
+      { float light = dot(albedo, vec3(.2126, .7152, .0722)); albedo = mix(vec3(light), albedo, albedo.b > albedo.r * 2. ? .55 : .74) * .94; }       // years of sun and dust take the strength out of paint
+      #endif
+      #ifdef HOOPS
+      if (vSpot.z > 8.9 && vSpot.z < 9.5 && albedo.g > albedo.r * 1.6) {       // the green wave is painted straight on to the rough stone wall
+        vec3 rock = scan(texture2D(stone, vSpot.xy * .42).rgb); float worn = smoothstep(.42, .66, texture2D(cloud, vSpot.xy * .33).r * .6 + texture2D(cloud, vSpot.yx * 1.7).r * .4); albedo = mix(albedo * (.35 + .6 * rock), vec3(.2, .175, .145) * rock, .15 + .6 * worn);
+      }
+      #endif
       #ifdef FLOOR
       vec3 raw = albedo; vec2 dx = dFdx(vSpot.xz), dy = dFdy(vSpot.xz); float lawn = smoothstep(1., 1.12, raw.g / max(raw.r, .01)) * smoothstep(1.05, 1.3, raw.g / max(raw.b, .01)), paintwork = 0., onMat = 0.;
       #ifdef NEAR
@@ -237,6 +261,9 @@ function campus(kind, maps, quality, extra = {}) {
       vec3 own = vPaint.rgb; float side = abs(n.x) > abs(n.z) ? vSpot.z : vSpot.x, fold = .5 + .5 * sin(side * 34. + 2.5 * sin(side * 6. + own.y * 20.)) * smoothstep(.12, .03, fwidth(side)), drawn = step(.66, own.x), lamp = step(.7, own.y) * smoothstep(.86, 1., glow);
       n = normalize(n + (own - .5) * .05 + .008 * sin(vSpot.yzx * 5. + own * 9.)); albedo = mix(vec3(.012, .015, .018), mix(vec3(.2, .165, .115), vec3(.1, .12, .11), step(.5, own.z)) * (.5 + .5 * fold), drawn);
       totalEmissiveRadiance += lamp * vec3(1., .6, .27) * mix(.34, .16 + .22 * fold, drawn);
+      // What the pane mirrors: open sky above, and below it the houses and trees across the way.
+      vec3 to = reflect(normalize(vSpot - cameraPosition), n); float turn = atan(to.x, -to.z), roofs = .1 + .34 * texture2D(cloud, vec2(floor(turn * 9.) * .137, .37)).r, block_ = texture2D(cloud, vec2(floor(turn * 9.) * .31, .71)).r;
+      vec3 street = mix(vec3(.17, .12, .09), vec3(.24, .23, .2), block_) * (.55 + .9 * texture2D(cloud, vec2(turn * 2.3, to.y * 2.)).r) * (skyColor * .55 + sunColor * .2); mirrored = mix(street, photo(normalize(vec3(to.x, max(to.y, .02), to.z))), smoothstep(-.012, .012, to.y - roofs)) * min(1., .17 + 1.1 * pow(1. - abs(dot(normalize(cameraPosition - vSpot), n)), 4.)) * (.3 + .7 * up);
       #endif
       diffuseColor.rgb = albedo;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
@@ -244,30 +271,27 @@ function campus(kind, maps, quality, extra = {}) {
       .replace('#include <normal_fragment_maps>', `
       float inSun = dot(n, sun) > 0. ? sunlit(vSpot, normalize(vNormal2)) : 0.;
       #ifdef SWAY
-      inSun = sunlit(vSpot, sun * 3.); totalEmissiveRadiance += albedo * vec3(1.1, 1.25, .5) * pow(max(dot(normalize(vSpot - cameraPosition), sun), 0.), 3.) * .7 * sunColor * inSun; n = normalize(n * .6 + sun * .5);       // light comes through leaves
+      inSun = sunlit(vSpot, sun * 3.); totalEmissiveRadiance += albedo * vec3(1.1, 1.25, .45) * (.1 + .55 * pow(max(dot(normalize(vSpot - cameraPosition), sun), 0.), 3.)) * sunColor * inSun; n = normalize(n + sun * .25);       // light comes through leaves
       #endif
       normal = normalize((viewMatrix * vec4(n, 0.)).xyz);`)
       // Each spot knows how much sky it sees, which is better than guessing from the way it faces.
       .replace('#include <lights_fragment_begin>', SUNLIGHT.replace('getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'mix( hemisphereLights[ i ].groundColor * ( .55 + .45 * up ), hemisphereLights[ i ].skyColor, up )'))
-      .replace('#include <lights_fragment_maps>', MIRROR).replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= .15 + .85 * up;')
-      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, horizon * .85, (1. - exp(-distance(cameraPosition, vSpot) * .0022)) * (.7 + .5 * glow));\n#include <opaque_fragment>');
+      .replace('#include <lights_fragment_maps>', MIRROR).replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= .15 + .85 * up;\n#ifdef SWAY\nreflectedLight.indirectSpecular *= .15; reflectedLight.directSpecular *= .3;\n#endif')
+      .replace('#include <opaque_fragment>', 'outgoingLight += mirrored; outgoingLight = mix(outgoingLight, horizon * .85, (1. - exp(-distance(cameraPosition, vSpot) * .0022)) * (.7 + .5 * glow));\n#include <opaque_fragment>');
   };
   return m;
 }
 // disc: the sun itself. The environment map leaves it out, because the sun light already makes that highlight.
 function heavens(disc) {
   return new THREE.ShaderMaterial({uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.); }', fragmentShader: `
-    uniform sampler2D cloud; uniform vec3 skyColor; uniform float time; varying vec3 vWay; ${SKY}
+    uniform sampler2D cloud; varying vec3 vWay; ${SKY}
     void main() {
-      vec3 d = normalize(vWay), c = heaven(d); float up = max(d.y, 0.), near = max(dot(d, sun), 0.);
+      vec3 d = normalize(vWay), c = photo(d);
       ${disc ? 'c += sunColor * smoothstep(.99955, .9998, dot(d, sun)) * 14.;' : ''}
-      // Fair-weather cloud: large shapes, broken up by smaller ones, lit on the side that faces the sun and grey underneath.
-      vec2 at = d.xz / (up + .19) * .11 + vec2(time * .0011, time * .0004); float wide = texture2D(cloud, at).r, fine = texture2D(cloud, at * 3.7 + .31).r, wisp = texture2D(cloud, at * 11. + .77).r, puff = wide * .66 + fine * .25 + wisp * .09, thick = smoothstep(.5, .69, puff), toward = texture2D(cloud, at + sun.xz * .016).r * .66 + texture2D(cloud, (at + sun.xz * .016) * 3.7 + .31).r * .25 + wisp * .09;
-      float bright = clamp((puff - toward) * 5.5 + .55, 0., 1.), deep = smoothstep(.6, .8, puff); vec3 white = skyColor * mix(1.15, .72, deep) + sunColor * (.1 + .42 * bright * (1. - .45 * deep) + .7 * pow(near, 14.) * (1. - deep)); c = mix(c, mix(horizon, white, smoothstep(.02, .3, up)), thick * .93 * smoothstep(.02, .14, up));
       // Hills round the valley, and on the north side the snow behind them.
       float turn = atan(d.x, -d.z) / 6.2831853, back = .055 + .075 * texture2D(cloud, vec2(turn * 2., .13)).r + .02 * texture2D(cloud, vec2(turn * 9., .4)).r, front = .012 + .06 * texture2D(cloud, vec2(turn * 3., .63)).r + .012 * texture2D(cloud, vec2(turn * 14., .8)).r;
       float crag = texture2D(cloud, vec2(turn * 13., .21)).r, snow = .085 + .085 * texture2D(cloud, vec2(turn * 6., .52)).r + .014 * crag; snow *= smoothstep(.35, .8, -d.z);
-      vec3 haze = mix(horizon, zenith, .35), ice = skyColor * 1.05 + sunColor * .28 * clamp(.45 + (texture2D(cloud, vec2(turn * 13. + .012, d.y * 3.)).r - crag) * 4., 0., 1.); c = mix(c, mix(horizon, ice, .25 + .6 * smoothstep(.11, .17, d.y)), smoothstep(.0015, -.0015, d.y - snow));
+      vec3 haze = mix(horizon, zenith, .35 + .2 * glow) * (1. - .4 * glow), ice = skyColor * 1.05 + sunColor * .28 * clamp(.45 + (texture2D(cloud, vec2(turn * 13. + .012, d.y * 3.)).r - crag) * 4., 0., 1.); c = mix(c, mix(horizon, ice, .25 + .6 * smoothstep(.11, .17, d.y)), smoothstep(.0015, -.0015, d.y - snow));
       vec2 slope = vec2(turn * 6.2832, d.y * 1.6); float wood = texture2D(cloud, slope * 9.).r * .3 + texture2D(cloud, slope * 38.).r * .35 + texture2D(cloud, slope * 120.).r * .35, lit = clamp(.5 + (texture2D(cloud, slope * 5. + vec2(.02, .015)).r - texture2D(cloud, slope * 5.).r) * 5., 0., 1.); c = mix(c, haze * mix(vec3(.62, .72, .8), vec3(.7, .78, .8), wood), smoothstep(.002, -.002, d.y - back)); c = mix(c, mix(haze * vec3(.34, .4, .33) * (.3 + 1.1 * wood) * (.75 + .5 * lit), haze, .3 + .35 * smoothstep(.045, 0., d.y)), smoothstep(.0015, -.0015, d.y - front));
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
@@ -287,7 +311,7 @@ export class Court {
     // Each part goes to the graphics chip once, in a list of its own. The file as it is would be sent whole for every kind of number in it.
     const part = (name, Kind, from, n, scaled) => { const all = new Kind(buffer, 0, start / Kind.BYTES_PER_ELEMENT), step = W / Kind.BYTES_PER_ELEMENT, out = new Kind(many * n); for (let i = 0; i < many; i++) for (let k = 0; k < n; k++) out[i * n + k] = all[i * step + from + k]; g.setAttribute(name, new THREE.BufferAttribute(out, n, scaled)); };
     markHoops(floats, bytes, W, info); part('position', Float32Array, 0, 3); part('uv', Float32Array, 3, 2); part('normal', Int8Array, 20, 3, true); part('hoop', Uint8Array, 23, 1, true); part('paint', Uint8Array, 24, 4, true); glaze(floats, W / 4, new Uint32Array(buffer, start, info.indices), info.parts, g.attributes.paint.array); part('room', Uint16Array, 14, 2, true); g.setIndex(new THREE.BufferAttribute(new Uint32Array(buffer, start, info.indices), 1));
-    U.cloud.value = maps.cloud; U.floorSky.value = maps.floorSky; U.courtAt.value.set(info.near[0], info.near[2], 1 / (info.near[1] - info.near[0]), 1 / (info.near[3] - info.near[2])); this.back = []; this.glass = [];
+    U.cloud.value = maps.cloud; U.heaven.value = maps.heaven; U.floorSky.value = maps.floorSky; U.courtAt.value.set(info.near[0], info.near[2], 1 / (info.near[1] - info.near[0]), 1 / (info.near[3] - info.near[2])); this.back = []; this.glass = []; ruffle(g, info.parts);
     const materials = info.parts.map((p, i) => { if (p.kind === 'leaf') p = {...p, count: Math.floor(p.count / 6 * quality.leaves) * 6}; g.addGroup(p.start, p.count, i); const m = campus(p.kind, maps, quality); if (p.kind === 'glass') this.glass.push(m); if (p.back) this.back.push(m); return m; });
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -20), 120); const all = still(new THREE.Mesh(g, materials)); all.receiveShadow = !!quality.soft; scene.add(all);
     const floor = slab(info.near, .002, campus('plain', maps, quality, {floor: maps.floor, near: true, open: maps.floorSky, rough: .88})); floor.receiveShadow = true; scene.add(floor, slab(info.far, -.2, campus('plain', maps, quality, {floor: maps.ground, open: maps.groundSky, rough: .95})));
@@ -333,6 +357,14 @@ export class Court {
     const old = this.env; this.env = (this.baker ??= new THREE.PMREMGenerator(renderer)).fromScene(this.dome, 0, .1, 200); if (this.reflect) this.scene.environment = this.env.texture; for (const m of this.glass) m.envMap = this.env.texture; old?.dispose();
   }
   dispose() { this.depth.dispose(); this.env?.dispose(); this.baker?.dispose(); }
+}
+// The crowns in the model are smooth lumps. This pushes the twigs on them in and out in clumps and makes each one larger, so a crown gets a ragged edge with gaps in it.
+function ruffle(g, parts) {
+  const P = g.attributes.position.array, I = g.index.array, lump = (x, y, z) => Math.sin(x * 2.3 + 1.7 * Math.sin(y * 1.9)) * Math.sin(y * 2.7 + 1.3 * Math.sin(z * 2.1)) * Math.sin(z * 2.5 + 1.1 * Math.sin(x * 1.7)), N = g.attributes.normal.array;
+  for (const {kind, start, count} of parts) if (kind === 'leaf') for (let t = start; t < start + count; t += 6) {
+    const four = [I[t], I[t + 1], I[t + 2], I[t + 5]], mid = [0, 1, 2].map(k => four.reduce((s, v) => s + P[v * 3 + k], 0) / 4), wide = Math.hypot(...[0, 1, 2].map(k => P[four[0] * 3 + k] - mid[k])), push = Math.min(1, wide * 2.4) * (.5 * lump(...mid) + .22 * lump(...mid.map(v => v * 2.7)) - .04);
+    for (const v of four) for (let k = 0; k < 3; k++) P[v * 3 + k] = mid[k] + N[four[0] * 3 + k] / 127 * push + (P[v * 3 + k] - mid[k]) * (wide > .3 ? 1.45 : 1.1);
+  }
 }
 // Gives every window pane three random numbers in place of its paint. Corners in the same place belong to the same pane.
 function glaze(P, F, index, parts, paint) {

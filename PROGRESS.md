@@ -14,6 +14,7 @@ State of the full rebuild on 31 December 2026. Tests, lint and the web build pas
 - Balance (1 January 2027): `STRENGTH` in `src/config.js` decides how far a mistimed loft carries. Two computer sides make about 7, 8.5 and 11 an over, and chase targets follow that. Measured with simulated timing errors, not yet with people playing.
 - Bowling by the player: pick the bowler, the ball, the spot and the field, then time the release.
 - Graphics: live sun with shadows, five times of day or a day that moves on, gliding from one hour to the next, clouds, wind in the leaves and shirts, scanned walls and floor, sky light baked into a picture, four quality levels. The houses outside the campus wall are made up, and so is the five-storey building in front. The side net on the Library side isn't on the real court either.
+- Players have photo-scanned faces, hair, arms and hands, and the sky and the leaves are made from photographs too (2 January 2027).
 - Players: feet that roll over the ball of the foot and stay on the ground, walking and running in step with each other, a bowling action with a leap, back foot, braced front leg and follow-through, strokes and throws where the hips turn before the chest, runners and fielders who brake instead of stopping dead, celebrating, kits and skin tones. Only the walk, run, idle and cheer are motion capture. The cricket movements are made by hand.
 - Cameras of their own for sixes, fours and wickets, three replay angles, exact replays, close-ups, scorecards, commentary, records and 16 achievements.
 

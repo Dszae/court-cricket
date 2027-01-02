@@ -10,6 +10,13 @@ How to replace a player or change the campus, and what the files must hold.
 
 Run it once for each of `batter`, `bowler` and `umpire`, one at a time, because each needs over a gigabyte of memory. Then run `python tools/drape.py` once. It loosens the trousers, hangs the shirt outside them and redraws the folds. It writes four files to `assets/players`.
 
+Last, give them the photo-scanned heads, arms, hands and shirts. This needs the `.fbx` and `.tga` files of Sports_Male_01 to 03 from github.com/microsoft/Microsoft-Rocketbox in one folder:
+
+    node tools/read_fbx.mjs <folder>
+    python tools/fit_players.py <folder>
+
+It works on the packed files and marks them, so a second run does nothing. To run it again, restore the files from before it first.
+
 A GLB from somewhere else works if it has:
 
 - One skin with Mixamo bone names (Hips, Spine, Spine1, Spine2, Neck, Head, LeftArm and so on), including three bones for each finger and `LeftEye` and `RightEye`. At most four bones a corner.
@@ -32,6 +39,8 @@ This reads the Campus Passport model and takes about three minutes. The houses b
 
 - `court.bin`: 32 bytes a corner. Position, picture place, normal, colour with sky light, and the place in `court-sky.jpg`.
 - `court-sky.jpg`: how much sky each spot on a wall can see.
+
+The sky and the leaves come from Poly Haven: `python tools/pack_nature.py <sky.hdr> <folder with island_tree_02 as tree.gltf>`. `export_court.py` doesn't touch them.
 
 ## Ball, bat and stumps
 
