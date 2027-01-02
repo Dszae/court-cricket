@@ -30,26 +30,35 @@ export function makeBat({willow, sticker}) {
 }
 
 // Pads, helmet and gloves, joined onto the body so they cost nothing extra to draw.
-export const GEAR = {pad: 0xe3dfd2, strap: 0x10305c, helmet: 0x10305d, steel: 0xaab0b6, glove: 0xe6e3d9, lining: 0x16181c};
+export const GEAR = {pad: 0xe3dfd2, strap: 0x10305c, helmet: 0x10305d, steel: 0xaab0b6, glove: 0xe6e3d9, lining: 0x16181c, back: 0xb9b3a2};
 export function gear(rig) {
-  const parts = [], shine = {[GEAR.pad]: .12, [GEAR.strap]: .1, [GEAR.helmet]: .5, [GEAR.steel]: .7, [GEAR.glove]: .28, [GEAR.lining]: .05}, add = (bone, geometry, color, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => { geometry.scale(...s); geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)); parts.push({bone, geometry, color, gloss: shine[color]}); };
+  const parts = [], shine = {[GEAR.pad]: .12, [GEAR.strap]: .1, [GEAR.helmet]: .5, [GEAR.steel]: .7, [GEAR.glove]: .28, [GEAR.lining]: .05, [GEAR.back]: .05}, add = (bone, geometry, color, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => { geometry.scale(...s); geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)); parts.push({bone, geometry, color, gloss: shine[color]}); };
   for (const [side] of SIDES) {
-    const knee = rig.restAt(side + 'Leg'), foot = rig.restAt(side + 'Foot'), roll = Math.atan2(knee[0] - foot[0], knee[1] - foot[1]), up = k => mix(foot, knee, k);
+    const knee = rig.restAt(side + 'Leg'), foot = rig.restAt(side + 'Foot');
     pad(side, foot, knee, add);
-    for (const k of [.25, .55, .85]) { const p = up(k); add(side + 'Leg', new THREE.CylinderGeometry(.087, .087, .03, 16, 1, true), GEAR.strap, p[0], p[1], p[2] - .004, 0, 0, -roll); }
     glove(rig, side, add);
   }
   helmet(rig, add); return parts;
 }
-// One padded shield wrapped round the shin: canes in upright rolls, three bolsters over the knee, and a flap up the thigh. Its back is the lining.
+// A batting pad: seven canes up the shin, three bolsters over the knee, a flap above it, and straps round the calf. Every piece is closed at the back, so its thickness shows.
+// Heights are shares of the shin, from the ankle (0) to the knee (1). Angles go round the leg from the front.
 function pad(side, foot, knee, add) {
-  const tall = knee[1] - foot[1], swell = v => Math.sqrt(Math.max(0, Math.sin(v * Math.PI)));
-  const at = thick => (u, v) => {
-    const x = (u - .5) * 2, h = v * 1.42, y = foot[1] - .005 + h * tall, k = clamp(h, 0, 1), flap = ease((h - 1.1) / .25), wide = lerp(1.12, 1.32, ease(h * 1.4)) - .25 * flap, a = x * wide, r = lerp(.1, .107, k) + .012 * flap, over = ease((h - .84) / .04) * (1 - ease((h - 1.17) / .03)), rim = Math.min(1, (1 - Math.abs(x)) * 9, v * 22, (1 - v) * 16);
-    const canes = .016 * swell((u * 7) % 1), bolster = .026 * swell(clamp((h - .84) / .34, 0, .999) * 3 % 1), lift = thick ? (lerp(canes * (1 - .35 * flap), bolster, over) + .01) * Math.sqrt(Math.max(0, rim)) : 0, c = lerp(foot[0], knee[0], h), z = lerp(foot[2], knee[2], k) + .008 + .012 * flap;
-    return [c + Math.sin(a) * (r + lift), y - .03 * x * x * flap, z + Math.cos(a) * (r + lift)];
+  const tall = knee[1] - foot[1], out = side === 'Left' ? 1 : -1, IN = .1, at = (a, h, r) => { const top = Math.max(0, h - 1.1), low = ease((.16 - h) / .2); return [lerp(foot[0], knee[0], h) + Math.sin(a) * r, foot[1] + h * tall - .012 * top * a * a, lerp(foot[2], knee[2], Math.min(h, 1)) + .008 + Math.cos(a) * r + .05 * top + .022 * low * Math.max(0, Math.cos(a))]; };
+  // wide: half the angle it covers at v. lift: how far the stuffing stands out at (x from -1 to 1, v). Creases are darker, as no light gets into them.
+  const quilt = (nu, nv, h0, h1, wide, lift, most, color = GEAR.pad) => {
+    const spot = (u, v, r) => { const x = u * 2 - 1; return at(x * wide(v) + .06 * out, lerp(h0, h1, v), r); }, edge = (x, v) => Math.sqrt(Math.min(1, (1 - Math.abs(x)) * 14)) * Math.sqrt(Math.min(1, v * (h1 - h0) * 30, (1 - v) * (h1 - h0) * 30)), g = sheet(nu, nv, (u, v) => { const x = u * 2 - 1; return spot(u, v, IN + edge(x, v) * (.011 + lift(x, v))); }), tint = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) tint.push(.62 + .38 * Math.min(1, lift(i / nu * 2 - 1, j / nv) / most * 1.5)); g.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 1));
+    add(side + 'Leg', g, color, 0, 0, 0); add(side + 'Leg', sheet(10, 4, (u, v) => spot(1 - u, v, IN)), GEAR.back, 0, 0, 0);
   };
-  add(side + 'Leg', sheet(42, 34, at(true)), GEAR.pad, 0, 0, 0); add(side + 'Leg', sheet(8, 6, at(false)), GEAR.lining, 0, 0, 0);
+  const cane = (x, n, d) => d * Math.abs(Math.sin((x + 1) / 2 * n * Math.PI)) ** .55;
+  quilt(63, 14, -.03, .87, v => lerp(1.02, 1.36, ease(v * 1.5)), x => cane(x, 7, .0135), .0135);
+  for (let i = 0; i < 3; i++) quilt(18, 8, .85 + i * .108, .965 + i * .108, () => 1.4 - .03 * i, (x, v) => .025 * Math.sqrt(Math.sin(clamp(v, .001, .999) * Math.PI)), .02);
+  quilt(45, 10, 1.16, 1.52, v => 1.2 * Math.sqrt(1 - .62 * Math.max(0, v * 1.5 - .5) ** 3), x => cane(x, 5, .0105), .0105);
+  // Straps: each comes out from under one edge, goes round the back of the calf and is pressed down on the outside.
+  for (const h of [.27, .52, .77]) {
+    const band = (a0, a1, r, half, color) => add(side + 'Leg', sheet(20, 2, (u, v) => { const a = lerp(a0, a1, u); return at(a, h + (v - .5) * 2 * half / tall, r + .0015 * (1 - (v * 2 - 1) ** 2) + .016 * Math.max(0, -Math.cos(a))); }), color, 0, 0, 0);
+    band(1.05, Math.PI * 2 - 1.05, IN - .003, .018, GEAR.pad); band(out > 0 ? 1.5 : Math.PI * 2 - 2.2, out > 0 ? 2.2 : Math.PI * 2 - 1.5, IN + .0005, .0205, GEAR.strap);
+  }
 }
 const wire = (points, r, n = 14) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), n, r, 5);
 // Shell cut high over the face and low over ears and neck, a curved peak, dark lining and a steel grille.

@@ -14,6 +14,7 @@ Last, give them the photo-scanned heads, arms, hands and shirts. This needs the 
 
     node tools/read_fbx.mjs <folder>
     python tools/fit_players.py <folder>
+    python tools/sew_trousers.py
 
 It works on the packed files and marks them, so a second run does nothing. To run it again, restore the files from before it first.
 

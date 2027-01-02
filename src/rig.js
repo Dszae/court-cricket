@@ -45,7 +45,7 @@ const FPS = 30, X = [1, 0, 0], NX = [-1, 0, 0], DOWN = [0, -1, 0], BALL = .115, 
 export const PACE = {walk: 1.72, run: 3.12, lag: .15};       // metres in one cycle of each clip, two steps, and how much later the same foot lands in the running one
 const SIDES = [['Left', 1], ['Right', -1]], FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'], BEND = [1.25, 1.45, .8];
 export class Rig {
-  // parts: extra hard pieces such as pads, [{bone, geometry, color}], already placed on the resting body.
+  // parts: extra hard pieces such as pads, [{bone, geometry, color}], already placed on the resting body. A geometry's tint, if it has one, darkens its creases.
   constructor(info, buffer, maps, {dress, quality = {}, like} = {}) {       // like: another rig to share clothes and shape with, so a side in the field costs one body
     this.quality = quality;
     const n = this.n = info.joints.length; this.id = {}; this.parent = info.joints.map(j => j.parent); info.joints.forEach((j, i) => { this.id[j.name] = i; });
@@ -78,10 +78,10 @@ export class Rig {
     for (const [side] of SIDES) { const i = this.id[side + 'Arm'], a = this.restAt(side + 'Arm'), b = this.restAt(side + 'ForeArm'), l = far(a, b); for (let v = 0; v < info.points; v++) { const o = v * W; if (out[o + 27] !== 1 || ![0, 1, 2, 3].some(k => out[o + 28 + k] === i && out[o + 32 + k] > 90)) continue; const p = V(view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true)), in_ = .012 * (1 - ease((dot(plus(p, a, -1), plus(b, a, -1)) / l / l - .35) / .3)); for (let k = 0; k < 3; k++) view.setFloat32(o + k * 4, p[k] - view.getInt8(o + 20 + k) / 127 * in_, true); } }
     // The spare byte of each colour says what the spot is: 0 cloth, 1 skin, 2 hair, 3 an eye, 4 a shoe. From 16 up it is gear, shinier the higher.
     for (const {bone, geometry, color, gloss = .3} of parts) {
-      const p = geometry.attributes.position, m = geometry.attributes.normal, c = [color >> 16 & 255, color >> 8 & 255, color & 255];
+      const p = geometry.attributes.position, m = geometry.attributes.normal, tint = geometry.attributes.tint, c = [color >> 16 & 255, color >> 8 & 255, color & 255];
       for (let i = 0; i < p.count; i++) {
         const o = (at + i) * W; view.setFloat32(o, p.getX(i), true); view.setFloat32(o + 4, p.getY(i), true); view.setFloat32(o + 8, p.getZ(i), true); view.setFloat32(o + 12, PLAIN[0], true); view.setFloat32(o + 16, PLAIN[1], true);
-        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); out.set([...c, 16 + gloss * 239], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
+        view.setInt8(o + 20, m.getX(i) * 127); view.setInt8(o + 21, m.getY(i) * 127); view.setInt8(o + 22, m.getZ(i) * 127); const dim = tint ? tint.getX(i) : 1; out.set([c[0] * dim, c[1] * dim, c[2] * dim, 16 + gloss * 239], o + 24); out.set([this.id[bone], 0, 0, 0, 255, 0, 0, 0], o + 28);
       }
       for (let i = 0; i < (geometry.index ? geometry.index.count : p.count); i++) index.push(at + (geometry.index ? geometry.index.getX(i) : i)); at += p.count; geometry.dispose();
     }
