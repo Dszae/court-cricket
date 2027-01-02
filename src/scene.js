@@ -285,14 +285,31 @@ function campus(kind, maps, quality, extra = {}) {
 function heavens(disc) {
   return new THREE.ShaderMaterial({uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.); }', fragmentShader: `
     uniform sampler2D cloud; varying vec3 vWay; ${SKY}
+    float fine; float grain(vec2 at, float round_) { return textureLod(cloud, at, log2(82. * round_ * fine)).r; }       // round_: how often the picture repeats round the horizon, a whole number so that the ends meet
+    // Sun on a hillside. Spurs run down from the crest, and the sun falls on one side of each.
+    float slopes(vec3 d, float turn, float down, float round_, float row) {
+      vec2 at = vec2(turn * round_ + (grain(vec2(turn * 5., row), 5.) - .5) * min(down, .07) * round_ * .35, row + down * round_ * .1), e = vec2(.006, 0.);
+      float tilt = grain(at - e, round_) - grain(at + e, round_) + .6 * (grain(at * 3. - e, round_ * 3.) - grain(at * 3. + e, round_ * 3.));
+      vec3 away = normalize(vec3(d.x, 0., d.z)); return max(dot(normalize(vec3(0., .65, 0.) - away * .75 + vec3(-away.z, 0., away.x) * tilt * 9.), sun), 0.);
+    }
     void main() {
-      vec3 d = normalize(vWay), c = photo(d);
+      vec3 d = normalize(vWay), c = photo(d); fine = max(length(fwidth(d)), .0004);
       ${disc ? 'c += sunColor * smoothstep(.99955, .9998, dot(d, sun)) * 14.;' : ''}
-      // Hills round the valley, and on the north side the snow behind them.
-      float turn = atan(d.x, -d.z) / 6.2831853, back = .055 + .075 * texture2D(cloud, vec2(turn * 2., .13)).r + .02 * texture2D(cloud, vec2(turn * 9., .4)).r, front = .012 + .06 * texture2D(cloud, vec2(turn * 3., .63)).r + .012 * texture2D(cloud, vec2(turn * 14., .8)).r;
-      float crag = texture2D(cloud, vec2(turn * 13., .21)).r, snow = .085 + .085 * texture2D(cloud, vec2(turn * 6., .52)).r + .014 * crag; snow *= smoothstep(.35, .8, -d.z);
-      vec3 haze = mix(horizon, zenith, .35 + .2 * glow) * (1. - .4 * glow), ice = skyColor * 1.05 + sunColor * .28 * clamp(.45 + (texture2D(cloud, vec2(turn * 13. + .012, d.y * 3.)).r - crag) * 4., 0., 1.); c = mix(c, mix(horizon, ice, .25 + .6 * smoothstep(.11, .17, d.y)), smoothstep(.0015, -.0015, d.y - snow));
-      vec2 slope = vec2(turn * 6.2832, d.y * 1.6); float wood = texture2D(cloud, slope * 9.).r * .3 + texture2D(cloud, slope * 38.).r * .35 + texture2D(cloud, slope * 120.).r * .35, lit = clamp(.5 + (texture2D(cloud, slope * 5. + vec2(.02, .015)).r - texture2D(cloud, slope * 5.).r) * 5., 0., 1.); c = mix(c, haze * mix(vec3(.62, .72, .8), vec3(.7, .78, .8), wood), smoothstep(.002, -.002, d.y - back)); c = mix(c, mix(haze * vec3(.34, .4, .33) * (.3 + 1.1 * wood) * (.75 + .5 * lit), haze, .3 + .35 * smoothstep(.045, 0., d.y)), smoothstep(.0015, -.0015, d.y - front));
+      // Hills round the valley, and on the north side the snow behind them. Distance turns them into the colour of the photographed sky just above.
+      if (d.y < .24) {
+        float turn = atan(d.x, -d.z) / 6.2831853, y = d.y, soft = max(fine, .0012), dusk = smoothstep(0., .6, glow);
+        float back = .05 + .075 * grain(vec2(turn * 2., .13), 2.) + .03 * grain(vec2(turn * 9., .4), 9.) + .009 * grain(vec2(turn * 31., .7), 31.), front = .008 + .06 * grain(vec2(turn * 3., .63), 3.) + .018 * grain(vec2(turn * 14., .8), 14.) + .004 * grain(vec2(turn * 60., .3), 60.);
+        float crag = grain(vec2(turn * 13., .21), 13.), snow = (.06 + .1 * grain(vec2(turn * 6., .52), 6.) + .05 * (1. - abs(crag * 2. - 1.)) + .016 * grain(vec2(turn * 47., .9), 47.)) * smoothstep(.35, .8, -d.z);
+        vec3 p = textureLod(heaven, vec2(.5 + turn - atan(sun.x, -sun.z) / 6.2831853, .95), 5.).rgb, air = mix(p * p * 2.7 * vec3(.78, .96, 1.2), mix(horizon, zenith, .6) * vec3(.62, .74, .9) + sunColor * .04 * pow(max(dot(d, sun), 0.), 5.), dusk), day = skyColor * .6;
+        float veil = smoothstep(.5, .86, c.r / max(c.b, .01)) * .8;       // the photo's own clouds drift in front of the snow
+        float lit = slopes(d, turn, snow - y, 23., .37), rock = smoothstep(.56, .78, grain(vec2(turn * 41., y * 9.), 41.) + (snow - y) * .8) * .8;
+        c = mix(c, mix(mix(vec3(.8, .82, .86), vec3(.24, .24, .27), rock) * (day * .8 + sunColor * lit * (.36 + .4 * dusk)), air, .45 - .1 * dusk + .5 * smoothstep(.15, .06, y)), smoothstep(soft, -soft, y - snow) * (1. - veil));
+        lit = slopes(d, turn, back - y, 17., .11); c = mix(c, mix(vec3(.05, .07, .035) * (day + sunColor * lit * .75), air, .62 + .25 * smoothstep(.07, .02, y)), smoothstep(soft, -soft, y - back));
+        if (y < front + soft) {
+          lit = slopes(d, turn, front - y, 29., .77); float wood = grain(vec2(turn * 110., y * 30.), 110.), farm = smoothstep(.5, .62, grain(vec2(turn * 19., y * 9.), 19.) + (front - y) * 2. - .1);
+          c = mix(c, mix(mix(vec3(.045, .065, .028), vec3(.095, .1, .05), farm) * (.5 + wood) * (day + sunColor * lit * .75), air, .36 + .4 * smoothstep(.045, 0., y)), smoothstep(soft, -soft, y - front));
+        }
+      }
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
